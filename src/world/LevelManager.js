@@ -1,0 +1,345 @@
+import * as THREE from 'three';
+
+// Runs a level: lazy-loads its module (code-split per level), builds it, and drives
+// encounters/waves, gates, checkpoints, pickups, breakables, hazards, interactables,
+// zone atmosphere, the boss trigger and level completion. No full page reload needed.
+
+const LEVEL_MODULES = {
+  shores: () => import('./levels/shores.js'),
+};
+
+const tmp = new THREE.Vector3();
+
+export class LevelManager {
+  constructor(game) {
+    this.game = game;
+    this.group = null;
+    this.pickups = [];
+    this.coinPool = [];
+  }
+
+  async load(id) {
+    const g = this.game;
+    this.unload();
+    const mod = await LEVEL_MODULES[id]();
+    this.def = mod.default;
+    this.id = id;
+    g.world.clear();
+    const built = this.def.build(g, this);
+    Object.assign(this, built);
+    g.scene.add(this.group);
+    this.updaters = built.updaters || [];
+    this.encounters.forEach((e) => { e.active = false; e.cleared = false; e.wave = 0; e.enemies = []; });
+    return this;
+  }
+
+  unload() {
+    const g = this.game;
+    g.enemies?.clear();
+    for (const p of this.pickups) g.scene.remove(p.obj);
+    this.pickups = [];
+    if (this.group) {
+      g.scene.remove(this.group);
+      this.group.traverse((o) => {
+        if (o.isMesh || o.isInstancedMesh) {
+          // shared (cached) geometry lives in AssetManager; dispose only level-owned geometry
+          if (o.geometry && !o.geometry.userData.shared && !g.assets.geo.has(o.geometry.userData.key)) o.geometry.userData.levelOwned && o.geometry.dispose();
+        }
+      });
+      this.group = null;
+    }
+  }
+
+  /** Prepare a run: spawn pre-placed enemies, honour already-cleared encounters (checkpoint). */
+  begin(fromCheckpoint) {
+    const g = this.game, save = g.save.data;
+    const prog = save.progress;
+    const useCp = fromCheckpoint && prog.level === this.id && prog.checkpoint;
+    this.cleared = new Set(useCp ? prog.cleared : []);
+    this.activeCheckpoint = useCp ? this.checkpoints.find((c) => c.id === prog.checkpoint) : null;
+    for (const id of this.activeCheckpoint?.clears || []) this.cleared.add(id);
+    this.resetRun();
+    this.stats = { time: 0, kills: 0, deaths: 0, collected: 0, startCollected: this.collectedCount(), dmgTaken: 0 };
+    return this.activeCheckpoint || this.start;
+  }
+
+  resetRun() {
+    const g = this.game;
+    g.enemies.clear();
+    for (const p of this.pickups) g.scene.remove(p.obj);
+    this.pickups = [];
+    for (const gate of Object.values(this.gates)) this.setGate(gate, false, true);
+    for (const e of this.encounters) {
+      e.active = false; e.wave = 0; e.enemies = [];
+      e.cleared = this.cleared.has(e.id);
+      if (!e.cleared && e.waves[0]) this.spawnWave(e, 0, false);
+    }
+    // boss
+    this.bossState = this.cleared.has('boss') ? 'done' : 'waiting';
+    if (this.bossState !== 'done') {
+      g.boss = g.enemies.spawn('cyclops', this.bossDef.pos, { facing: this.bossDef.facing });
+    } else g.boss = null;
+    this.altarReady = this.bossState === 'done';
+    this.updateAltar();
+    for (const c of this.checkpoints) c.setLit(this.activeCheckpoint ? this.checkpoints.indexOf(c) <= this.checkpoints.indexOf(this.activeCheckpoint) : false);
+    // laurels / chests state from save
+    for (const it of this.interactables) it.refresh?.();
+    for (const l of this.laurels) l.obj.visible = !g.save.data.laurels.includes(l.id);
+  }
+
+  collectedCount() { return this.laurels.filter((l) => this.game.save.data.laurels.includes(l.id)).length; }
+
+  spawnWave(enc, i, fx) {
+    const g = this.game;
+    enc.wave = i;
+    for (const s of enc.waves[i]) {
+      const e = g.enemies.spawn(s.type, s, { facing: s.facing ?? Math.PI * 0, patrol: s.patrol, encounter: enc, fx, alert: fx });
+      enc.enemies.push(e);
+    }
+  }
+
+  setGate(gate, on, instant = false) {
+    if (gate.box.active === on && !instant) return;
+    gate.box.active = on;
+    gate.target = on ? 1 : 0;
+    if (instant) { gate.v = gate.target; gate.mesh.visible = on; gate.mesh.material.uniforms.uA.value = gate.v; }
+    if (!instant) this.game.audio.play('gate', { at: gate.mesh.position });
+  }
+
+  // ---------------------------------------------------------------- update
+  update(dt) {
+    const g = this.game, pl = g.player;
+    if (this.stats && g.state === 'playing') this.stats.time += dt;
+    for (const u of this.updaters) u(dt, g.time);
+    // gates
+    for (const gate of Object.values(this.gates)) {
+      gate.v += (gate.target - gate.v) * Math.min(1, dt * 3);
+      gate.mesh.visible = gate.v > 0.02;
+      gate.mesh.material.uniforms.uA.value = gate.v;
+      gate.mesh.material.uniforms.uT.value = g.time;
+      if (gate.v > 0.5 && Math.random() < 0.3) g.particles.burst('ember', tmp.set(gate.mesh.position.x + (Math.random() - 0.5) * gate.w, 0.2, gate.mesh.position.z), 1);
+    }
+    // encounters
+    for (const e of this.encounters) {
+      if (e.cleared) continue;
+      if (!e.active && pl.alive && e.trigger(pl.pos)) {
+        e.active = true;
+        for (const id of e.lock || []) this.setGate(this.gates[id], true);
+        for (const en of e.enemies) en.alertNow();
+        if (e.lock?.length) g.hud.objective(e.label || 'Defeat the enemies');
+      }
+      if (e.active) {
+        const alive = e.enemies.filter((en) => en.alive).length;
+        if (alive === 0) {
+          if (e.wave + 1 < e.waves.length) {
+            e.waitT = (e.waitT ?? 1.2) - dt;
+            if (e.waitT <= 0) { e.waitT = undefined; this.spawnWave(e, e.wave + 1, true); g.hud.toast('More foes approach!', 'warn'); }
+          } else {
+            e.cleared = true; e.active = false;
+            this.cleared.add(e.id);
+            for (const id of e.lock || []) this.setGate(this.gates[id], false);
+            if (e.lock?.length) { g.hud.toast('The way is open', 'ok'); g.hud.objective(e.next || ''); }
+          }
+        }
+      }
+    }
+    // boss trigger
+    if (this.bossState === 'waiting' && pl.alive && this.bossDef.trigger(pl.pos)) { this.bossState = 'intro'; g.startBossIntro(g.boss, this.bossDef); for (const id of this.bossDef.lock) this.setGate(this.gates[id], true); }
+    // hazards
+    for (const h of this.hazards) this.updateHazard(h, dt);
+    // checkpoints
+    for (const c of this.checkpoints) {
+      if (!c.lit && pl.alive && Math.hypot(pl.pos.x - c.x, pl.pos.z - c.z) < c.r) this.activateCheckpoint(c);
+    }
+    // pickups
+    this.updatePickups(dt);
+    // interact prompt
+    const it = this.nearestInteractable(pl);
+    g.hud.prompt(it ? it.prompt : null);
+    // laurels spin
+    for (const l of this.laurels) if (l.obj.visible) {
+      l.obj.rotation.y += dt * 1.5; l.obj.position.y = l.y + Math.sin(g.time * 2 + l.x) * 0.15;
+      if (pl.alive && Math.hypot(pl.pos.x - l.x, pl.pos.z - l.z) < 1.2 && Math.abs(pl.pos.y + 1 - l.obj.position.y) < 1.8) this.collectLaurel(l);
+      if (Math.random() < 0.15) g.particles.burst('gold', l.obj.position, 1, { speed: 0.5, size: 0.05 });
+    }
+    // zone atmosphere
+    this.updateAtmosphere(dt, pl.pos.z);
+  }
+
+  updateAtmosphere(dt, z) {
+    const g = this.game, zones = this.zones;
+    let zi = zones.length - 1;
+    for (let i = 0; i < zones.length; i++) if (z > zones[i].z) { zi = i; break; }
+    const zone = zones[zi];
+    const k = 1 - Math.exp(-dt * 0.8);
+    g.scene.fog.color.lerp(zone.fogColor, k);
+    g.scene.fog.density += (zone.fog - g.scene.fog.density) * k;
+    if (this.curZone !== zi) { this.curZone = zi; g.audio.setAmbience(zone.amb); if (zone.name && g.state === 'playing') g.hud.zoneTitle(zone.name); }
+  }
+
+  updateHazard(h, dt) {
+    const g = this.game, pl = g.player;
+    h.t += dt;
+    const cyc = (h.t + h.offset) % h.period;
+    const warn = h.period - 2.2, erupt = h.period - 1.0;
+    if (cyc >= warn && !h.warned) { h.warned = true; h.decal = g.fx.telegraph(h, h.r, 1.2, 0xff7010); }
+    if (cyc >= erupt && !h.erupted) {
+      h.erupted = true; h.hitDone = false;
+      g.audio.play('fire', { at: h });
+      g.particles.burst('fire', tmp.set(h.x, 0.2, h.z), 25, { speed: 5, size: 0.5, spread: h.r * 0.6 });
+    }
+    const on = cyc >= erupt;
+    h.pillar.visible = on;
+    if (on) {
+      const u = (cyc - erupt) / 1.0;
+      h.pillar.scale.set(h.r * (0.6 + u * 0.5), 6 * Math.sin(Math.min(u * 1.5, 1) * Math.PI * 0.5) * (1 - Math.max(0, u - 0.7) / 0.3), h.r * (0.6 + u * 0.5));
+      h.light.intensity = 30 * (1 - u);
+      if (!h.hitDone && pl.alive && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < h.r + 0.3 && pl.pos.y < 3) {
+        h.hitDone = true;
+        pl.receiveHit({ dmg: 16, dir: new THREE.Vector3(pl.pos.x - h.x, 0, pl.pos.z - h.z).normalize(), attacker: null, unblockable: true, knock: 8 });
+      }
+      for (const e of g.enemies.list) if (e.alive && !e.def.flying && e.type !== 'cyclops' && Math.hypot(e.pos.x - h.x, e.pos.z - h.z) < h.r && !h['hit' + e.type + g.enemies.list.indexOf(e)]) { h['hit' + e.type + g.enemies.list.indexOf(e)] = true; e.takeHit({ dmg: 20, knock: 6, dir: new THREE.Vector3(0, 0, 1), heavy: true }); }
+    } else h.light.intensity = cyc >= warn ? 6 * ((cyc - warn) / 1.2) : 2;
+    if (cyc < warn) { h.warned = false; h.erupted = false; for (const k in h) if (k.startsWith('hit') && k !== 'hitDone') delete h[k]; }
+  }
+
+  activateCheckpoint(c) {
+    const g = this.game, save = g.save.data;
+    c.setLit(true);
+    this.activeCheckpoint = c;
+    g.player.heal(g.player.maxHp);
+    for (const id of c.clears || []) {
+      // encounters behind the checkpoint are left behind for good
+      const enc = this.encounters.find((e) => e.id === id);
+      if (enc && !enc.cleared) { enc.cleared = true; enc.active = false; for (const en of enc.enemies) if (en.alive && Math.hypot(en.pos.x - c.x, en.pos.z - c.z) > 30) { en.alive = false; en.removed = true; } }
+      this.cleared.add(id);
+    }
+    save.progress = { level: this.id, checkpoint: c.id, cleared: [...this.cleared] };
+    g.save.save();
+    g.audio.play('checkpoint');
+    g.particles.burst('spirit', tmp.set(c.x, 1, c.z), 40);
+    g.hud.toast('Checkpoint — the eternal flame burns', 'ok');
+  }
+
+  // ---------------------------------------------------------------- pickups
+  dropLoot(pos, coins, healthChance = 0, wrath = 0) {
+    for (let i = 0; i < coins; i++) this.spawnPickup('coin', pos, 1 + (Math.random() < 0.2 ? 2 : 0));
+    if (Math.random() < healthChance) this.spawnPickup('health', pos, 25);
+    if (wrath) this.spawnPickup('wrath', pos, wrath);
+  }
+
+  spawnPickup(kind, pos, value) {
+    const g = this.game;
+    let obj;
+    if (kind === 'coin') {
+      obj = this.coinPool.pop() || new THREE.Mesh(g.assets.geometry('coin', () => new THREE.CylinderGeometry(0.14, 0.14, 0.03, 14).rotateX(Math.PI / 2)), g.assets.mat.gold);
+    } else {
+      const color = kind === 'health' ? 0xff3040 : 0xff8a20;
+      obj = new THREE.Mesh(g.assets.geometry('orb', () => new THREE.SphereGeometry(0.2, 14, 10)), new THREE.MeshBasicMaterial({ color }));
+      const halo = new THREE.Mesh(g.assets.geometry('orbHalo', () => new THREE.SphereGeometry(0.32, 14, 10)), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false }));
+      obj.add(halo);
+    }
+    obj.position.set(pos.x, (pos.y || 0) + 1, pos.z);
+    obj.visible = true;
+    g.scene.add(obj);
+    const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 3;
+    this.pickups.push({ kind, value, obj, vel: new THREE.Vector3(Math.cos(a) * s, 5 + Math.random() * 3, Math.sin(a) * s), t: 0 });
+  }
+
+  updatePickups(dt) {
+    const g = this.game, pl = g.player;
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const p = this.pickups[i], o = p.obj;
+      p.t += dt;
+      const dx = pl.pos.x - o.position.x, dy = pl.pos.y + 1 - o.position.y, dz = pl.pos.z - o.position.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (p.t > 0.5 && pl.alive && d < (p.kind === 'coin' ? 4.5 : 2.6)) {
+        const s = 14 * dt / Math.max(d, 0.3);
+        p.vel.set(dx * s / dt, dy * s / dt, dz * s / dt);
+      } else {
+        p.vel.y -= 18 * dt;
+        p.vel.x *= 0.98; p.vel.z *= 0.98;
+      }
+      o.position.addScaledVector(p.vel, dt);
+      if (o.position.y < 0.25) { o.position.y = 0.25; p.vel.y = Math.abs(p.vel.y) * 0.35; p.vel.x *= 0.6; p.vel.z *= 0.6; }
+      o.rotation.y += dt * 5;
+      if (p.t > 0.4 && d < 0.7) {
+        this.pickups.splice(i, 1);
+        g.scene.remove(o);
+        if (p.kind === 'coin') { this.coinPool.push(o); g.addCoins(p.value); g.audio.play('coin'); g.particles.burst('gold', o.position, 3, { speed: 2 }); }
+        else if (p.kind === 'health') { pl.heal(p.value); g.audio.play('heal'); g.particles.burst('heal', pl.pos, 14); g.hud.floatText(pl.pos, '+' + p.value, 'heal'); }
+        else { pl.addWrath(p.value); g.audio.play('heal'); g.particles.burst('wrath', pl.pos, 14); }
+      }
+      if (p.t > 40) { this.pickups.splice(i, 1); g.scene.remove(o); if (p.kind === 'coin') this.coinPool.push(o); }
+    }
+  }
+
+  collectLaurel(l) {
+    const g = this.game;
+    l.obj.visible = false;
+    if (!g.save.data.laurels.includes(l.id)) g.save.data.laurels.push(l.id);
+    this.stats.collected++;
+    g.audio.play('laurel');
+    g.particles.burst('gold', l.obj.position, 40, { speed: 4 });
+    g.hud.setLaurels(this.collectedCount(), this.laurels.length);
+    g.hud.toast(`Golden laurel found (${this.collectedCount()}/${this.laurels.length})`, 'laurel');
+    g.save.save();
+  }
+
+  // ---------------------------------------------------------------- breakables & interactables
+  hitBreakable(b, opts) {
+    const g = this.game;
+    if (b.heavyOnly && !opts.heavy) {
+      if (!b.hintT || g.time - b.hintT > 2) { b.hintT = g.time; g.hud.floatText(b.pos, 'Needs a heavy blow', 'guard'); g.audio.play('clang', { at: b.pos, pitch: 0.5, vol: 0.5 }); }
+      return;
+    }
+    b.broken = true;
+    b.onBreak?.();
+    if (b.collider) b.collider.active = false;
+    b.obj.visible = false;
+    g.audio.play(b.kind === 'wall' ? 'impact' : 'pot', { at: b.pos });
+    g.particles.burst(b.kind === 'wall' ? 'dust' : 'clay', tmp.set(b.pos.x, 0.6, b.pos.z), b.kind === 'wall' ? 40 : 18, { speed: 4 });
+    if (b.kind === 'wall') { g.camera.shake(0.4); g.hud.toast('A hidden passage!', 'laurel'); }
+    if (b.kind === 'pot') this.dropLoot(b.pos, 2 + Math.floor(Math.random() * 4), 0.3);
+  }
+
+  nearestInteractable(pl) {
+    let best = null, bd = Infinity;
+    for (const it of this.interactables) {
+      if (!it.enabled()) continue;
+      const d = Math.hypot(pl.pos.x - it.x, pl.pos.z - it.z);
+      if (d < it.r && d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+  tryInteract(pl) {
+    const it = this.nearestInteractable(pl);
+    if (!it) return false;
+    pl.facing = Math.atan2(it.x - pl.pos.x, it.z - pl.pos.z);
+    pl.beginInteract(it);
+    return true;
+  }
+  doInteract(it) { it.use(); }
+
+  updateAltar() { this.altar?.setReady(this.altarReady); }
+
+  bossDefeated(boss) {
+    const g = this.game;
+    this.bossState = 'done';
+    this.cleared.add('boss');
+    for (const id of this.bossDef.lock) this.setGate(this.gates[id], false);
+    g.after(3.5, () => {
+      this.dropLoot(boss.pos, 40, 1, 0);
+      this.altarReady = true; this.updateAltar();
+      g.hud.objective('Claim the Oath at the altar');
+    });
+  }
+
+  summonAdds(boss) {
+    const g = this.game;
+    for (const p of this.bossDef.adds) {
+      const e = g.enemies.spawn(p.type, p, { fx: true, alert: true });
+      e.encounter = { active: true };
+    }
+  }
+}
