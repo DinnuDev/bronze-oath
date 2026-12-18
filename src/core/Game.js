@@ -1,0 +1,342 @@
+import * as THREE from 'three';
+import { Renderer } from './Renderer.js';
+import { AssetManager } from './AssetManager.js';
+import { InputManager } from './InputManager.js';
+import { AudioManager } from './AudioManager.js';
+import { SaveManager } from './SaveManager.js';
+import { PerformanceManager } from './PerformanceManager.js';
+import { initModels } from '../characters/Models.js';
+import { Player } from '../player/Player.js';
+import { EnemyManager } from '../enemies/EnemyManager.js';
+import { CombatSystem } from '../combat/CombatSystem.js';
+import { WorldManager } from '../world/WorldManager.js';
+import { LevelManager } from '../world/LevelManager.js';
+import { CameraController } from '../camera/CameraController.js';
+import { ParticleManager } from '../effects/ParticleManager.js';
+import { VisualEffects } from '../effects/VisualEffects.js';
+import { GameHUD } from '../ui/GameHUD.js';
+import { UI } from '../ui/UI.js';
+import { TouchControls } from '../ui/TouchControls.js';
+import { ENEMIES, LEVELS } from '../config/gameConfig.js';
+
+export class Game {
+  constructor(canvas, uiRoot) {
+    this.canvas = canvas;
+    this.uiRoot = uiRoot;
+    this.state = 'boot';
+    this.time = 0;
+    this.hitstopT = 0;
+    this.slowT = 0; this.slowScale = 1;
+  }
+
+  async init(progress) {
+    this.settings = SaveManager.loadSettings();
+    this.save = new SaveManager();
+    await this.save.load();
+    progress(0.08, 'Reading the oath…');
+    this.renderer = new Renderer(this.canvas, SaveManager.resolvePreset(this.settings));
+    this.perf = new PerformanceManager(this.renderer);
+    this.assets = new AssetManager(this.renderer.r);
+    await this.assets.build((f, label) => progress(0.08 + f * 0.6, `Forging ${label}…`));
+    initModels(this.assets);
+    this.scene = new THREE.Scene();
+    this.camera = new CameraController(new THREE.PerspectiveCamera(55, 1.6, 0.1, 1200), this.settings);
+    this.scene.add(this.camera.cam);
+    this.input = new InputManager(this.canvas, this.settings);
+    this.audio = new AudioManager(this.settings);
+    this.world = new WorldManager();
+    this.combat = new CombatSystem(this);
+    this.particles = new ParticleManager(this.scene, this.renderer.preset.particles);
+    this.fx = new VisualEffects(this.scene);
+    this.hud = new GameHUD(this, this.uiRoot);
+    this.ui = new UI(this, this.uiRoot);
+    this.touch = new TouchControls(this, this.uiRoot);
+    this.enemies = new EnemyManager(this);
+    progress(0.75, 'Raising the temple…');
+    await nextFrame();
+    this.player = new Player(this);
+    this.scene.add(this.player.obj);
+    this.player.applyStats(this.save.data);
+    this.level = new LevelManager(this);
+    await this.level.load('shores');
+    progress(0.92, 'Calling the tide…');
+    await nextFrame();
+    this.setupMenuScene();
+    this.onResize();
+    // pre-compile shaders to avoid hitches on first fight
+    this.renderer.r.compile(this.scene, this.camera.cam);
+    progress(1, 'Ready');
+    window.addEventListener('resize', () => this.onResize());
+    window.visualViewport?.addEventListener('resize', () => this.onResize());
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'playing') this.pause(); });
+    this.input.onAny = () => this.audio.unlock();
+    window.addEventListener('pointerdown', () => this.audio.unlock(), { once: false });
+    this.last = performance.now();
+    this.clock = { getDelta: () => { const n = performance.now(); const d = (n - this.last) / 1000; this.last = n; return d; } };
+    this.renderer.r.setAnimationLoop(() => this.frame());
+    this.ui.showTitle();
+  }
+
+  get inputEnabled() { return this.state === 'playing'; }
+
+  /** Run fn after `seconds` of game time (pauses with the game, follows slow motion). */
+  after(seconds, fn) { (this.timers ||= []).push({ t: seconds, fn }); }
+  tickTimers(dt) {
+    if (!this.timers?.length) return;
+    for (let i = this.timers.length - 1; i >= 0; i--) { const tm = this.timers[i]; tm.t -= dt; if (tm.t <= 0) { this.timers.splice(i, 1); tm.fn(); } }
+  }
+
+  onResize() {
+    this.renderer.resize();
+    const aspect = this.renderer.w / this.renderer.h;
+    this.camera.updateFov(aspect);
+    this.particles.setScale(this.renderer.h * this.renderer.dpr);
+    this.hud?.layout();
+    this.touch?.layout();
+  }
+
+  applySettings() {
+    SaveManager.saveSettings(this.settings);
+    this.audio.applyVolumes();
+    const p = SaveManager.resolvePreset(this.settings);
+    if (p !== this.renderer.presetName) {
+      this.renderer.applyPreset(p);
+      this.onResize();
+      this.ui.note('Some graphics changes (shadows, anti-aliasing) fully apply after restarting the game.');
+    }
+    this.touch.refresh();
+    this.hud.setFpsVisible(this.settings.showFps);
+  }
+
+  // ------------------------------------------------------------- scene setup
+  setupMenuScene() {
+    const shot = this.level.menuShot;
+    this.player.reset();
+    this.player.pos.set(shot.center.x, 0, shot.center.z);
+    this.player.facing = Math.PI * 0.85;
+    this.player.obj.rotation.y = this.player.facing;
+    this.camera.orbit(shot.center, shot.radius, shot.height + 0.8, 0.12);
+    this.hud.hide();
+    this.audio.setIntensity(0);
+  }
+
+  async startLevel(id, fromCheckpoint = false) {
+    this.audio.unlock();
+    this.ui.hideAll();
+    this.ui.loading(true);
+    await nextFrame();
+    if (this.level.id !== id) await this.level.load(id);
+    this.timers = [];
+    const spot = this.level.begin(fromCheckpoint);
+    this.player.hp = undefined; this.player.wrath = 0;
+    this.player.applyStats(this.save.data);
+    this.player.reset();
+    this.player.pos.set(spot.x, 0, spot.z);
+    this.player.facing = spot.facing;
+    this.player.obj.rotation.y = spot.facing;
+    this.camera.follow();
+    this.camera.focus = null;
+    this.camera.snapBehind(spot.facing);
+    this.camera.smoothTarget.set(0, 0, 0);
+    this.camera.curDist = this.camera.dist = this.camera.baseDist;
+    this.hud.show();
+    this.hud.reset(this);
+    this.hud.setLaurels(this.level.collectedCount(), this.level.laurels.length);
+    this.save.data.progress.level = id;
+    this.ui.loading(false);
+    this.state = 'playing';
+    this.audio.startMusic();
+    this.audio.setIntensity(0);
+    this.combatCheckT = 0;
+    if (!fromCheckpoint || !this.level.activeCheckpoint) {
+      this.hud.objective('Fight your way to the temple court');
+      this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
+    } else this.hud.objective('Enter the temple court');
+  }
+
+  restartCheckpoint() {
+    this.ui.hideAll();
+    this.slowT = 0; this.hitstopT = 0;
+    this.startLevel(this.level.id, true);
+  }
+
+  quitToMenu() {
+    this.ui.hideAll();
+    this.state = 'menu';
+    this.enemies.clear();
+    this.save.save();
+    this.input.exitPointerLock();
+    this.camera.focus = null;
+    this.hud.bossBar(null);
+    this.audio.setIntensity(0);
+    this.setupMenuScene();
+    this.ui.showTitle();
+  }
+
+  pause() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.input.releaseAll();
+    this.input.exitPointerLock();
+    this.ui.showPause();
+  }
+  resume() { if (this.state === 'paused') { this.state = 'playing'; this.ui.hideAll(); this.clock.getDelta(); } }
+
+  // ------------------------------------------------------------- feedback
+  hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
+  slowmo(scale, dur) { this.slowScale = scale; this.slowT = Math.max(this.slowT, dur); }
+
+  addCoins(n) {
+    this.save.data.coins += n;
+    this.hud.setCoins(this.save.data.coins);
+  }
+
+  onPlayerHit(enemy, res, opts) {
+    if (res === 'hit' || res === 'stagger' || res === 'killed' || res === 'guardbreak') this.player.addWrath(5);
+  }
+
+  onEnemyKilled(e, execution) {
+    const def = ENEMIES[e.type];
+    if (this.level.stats) this.level.stats.kills++;
+    this.save.data.stats.kills++;
+    if (e.type === 'cyclops') return;
+    const coins = Math.round(def.reward / 2 + Math.random() * def.reward / 2) + (execution ? 6 : 0);
+    this.level.dropLoot(e.pos, Math.ceil(coins / 2), execution ? 0.8 : 0.18, execution ? 0 : 0);
+    if (execution) this.hud.floatText(e.pos, 'Executed!', 'parry', e.height);
+  }
+
+  onPlayerDeath() {
+    this.state = 'dead';
+    this.save.data.stats.deaths++;
+    if (this.level.stats) this.level.stats.deaths++;
+    this.save.save();
+    this.audio.setIntensity(0);
+    this.input.exitPointerLock();
+    this.ui.showDeath();
+  }
+
+  startBossIntro(boss, def) {
+    this.state = 'cine';
+    this.player.setState('cine');
+    this.player.vel.set(0, this.player.vel.y, 0);
+    this.player.trailOn = false;
+    this.hud.objective('');
+    this.camera.cinematic(def.intro.from, def.intro.to, def.intro.look, 3.2, def.intro.look.clone().add(new THREE.Vector3(0, 0.6, 0)));
+    boss.wake();
+    this.audio.setIntensity(2);
+    this.after(0.7, () => this.hud.bossTitle(ENEMIES.cyclops.name, 'Guardian of the Temple Court'));
+    this.after(3.4, () => {
+      if (this.state !== 'cine') return;
+      this.state = 'playing';
+      this.player.setState('loco');
+      this.camera.follow();
+      this.camera.focus = boss;
+      this.camera.smoothTarget.set(0, 0, 0);
+      this.hud.bossBar(boss);
+      this.hud.objective('Defeat Argeon');
+    });
+  }
+
+  onBossDefeated(boss) {
+    this.hud.bossBar(null);
+    this.camera.focus = null;
+    this.slowmo(0.3, 1.6);
+    this.camera.shake(0.6);
+    this.audio.stopMusic(2);
+    this.after(0.5, () => this.audio.play('victory'));
+    this.hud.toast('Argeon has fallen', 'laurel');
+    this.level.bossDefeated(boss);
+    for (const e of this.enemies.list) if (e.alive && e !== boss) e.damage(999);
+  }
+
+  completeLevel() {
+    if (this.state !== 'playing') return;
+    const s = this.level.stats, save = this.save.data;
+    this.state = 'complete';
+    this.player.victory();
+    this.input.exitPointerLock();
+    this.camera.orbit(this.player.pos.clone(), 5.5, 1.4, 0.25);
+    this.audio.play('victory');
+    this.hud.hide();
+    // rating
+    const laurels = this.level.collectedCount();
+    let score = 100 - Math.max(0, s.time - 420) / 6 - s.deaths * 12 + laurels * 5 + Math.min(s.kills, 30) * 0.3;
+    const rank = score >= 100 ? 'S' : score >= 85 ? 'A' : score >= 65 ? 'B' : 'C';
+    const prev = save.levels[this.level.id] || {};
+    save.levels[this.level.id] = {
+      completed: true,
+      bestTime: prev.bestTime ? Math.min(prev.bestTime, s.time) : s.time,
+      bestRank: !prev.bestRank || 'SABC'.indexOf(rank) < 'SABC'.indexOf(prev.bestRank) ? rank : prev.bestRank,
+    };
+    save.progress = { level: null, checkpoint: null, cleared: [] };
+    this.addCoins(50);
+    this.save.save();
+    setTimeout(() => this.ui.showComplete({ time: s.time, kills: s.kills, laurels, total: this.level.laurels.length, rank, deaths: s.deaths }), 2600);
+  }
+
+  // ------------------------------------------------------------- loop
+  frame() {
+    const realDt = Math.min(this.clock.getDelta(), 0.05);
+    this.perf.update(realDt);
+    this.input.pollGamepad();
+    if (this.input.pressed('pause')) {
+      if (this.state === 'playing') this.pause();
+      else if (this.state === 'paused') this.ui.back();
+    }
+    let scale = 1;
+    if (this.hitstopT > 0) { this.hitstopT -= realDt; scale = 0.04; }
+    else if (this.slowT > 0) { this.slowT -= realDt; scale = this.slowScale; }
+    const dt = this.state === 'paused' ? 0 : realDt * scale;
+    this.time += dt;
+    const active = this.state === 'playing' || this.state === 'cine' || this.state === 'dead' || this.state === 'complete' || this.state === 'menu';
+    if (active) {
+      this.tickTimers(dt);
+      this.player.update(dt, this.input);
+      this.enemies.update(dt);
+      this.level.update(dt);
+      this.particles.update(dt);
+      this.fx.update(dt);
+      const md = this.player.moveDir;
+      this.camera.update(this.state === 'paused' ? 0 : realDt * (scale < 0.1 ? 0.3 : 1), {
+        player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1, moveYaw: Math.atan2(md?.x || 0, md?.z || 1),
+      });
+      this.audio.setListener(this.camera.cam.position, this.camera.yaw);
+      if (this.state === 'playing') this.updateMusic(realDt);
+      this.hud.update(realDt);
+    }
+    // bloom pulse decays back after specials
+    const b = this.renderer.bloom; b.strength += (0.5 - b.strength) * Math.min(1, realDt * 3);
+    this.renderer.render(this.scene, this.camera.cam, realDt);
+    this.input.endFrame();
+  }
+
+  /** Deterministic fixed-step simulation (used by automated tests; not part of normal play). */
+  debugStep(seconds, dt = 1 / 30) {
+    for (let t = 0; t < seconds; t += dt) {
+      this.time += dt;
+      this.tickTimers(dt);
+      this.player.update(dt, this.input);
+      this.enemies.update(dt);
+      this.level.update(dt);
+      this.particles.update(dt);
+      this.fx.update(dt);
+      const md = this.player.moveDir;
+      this.camera.update(dt, { player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1, moveYaw: Math.atan2(md?.x || 0, md?.z || 1) });
+      this.hud.update(dt);
+      if (this.hitstopT > 0) this.hitstopT -= dt;
+      if (this.slowT > 0) this.slowT -= dt;
+      this.input.endFrame();
+    }
+  }
+
+  updateMusic(dt) {
+    this.combatCheckT -= dt;
+    if (this.combatCheckT > 0) return;
+    this.combatCheckT = 0.5;
+    if (this.boss?.alive && this.camera.focus) return this.audio.setIntensity(2);
+    const engaged = this.enemies.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state) && Math.hypot(e.pos.x - this.player.pos.x, e.pos.z - this.player.pos.z) < 25);
+    this.audio.setIntensity(engaged ? 1 : 0);
+  }
+}
+
+function nextFrame() { return new Promise((r) => requestAnimationFrame(() => r())); }
