@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Emitter } from '../world/LightPool.js';
 import { Enemy } from './Enemy.js';
 import { ENEMIES } from '../config/gameConfig.js';
 import { buildCyclops } from '../characters/Models.js';
@@ -34,7 +35,7 @@ export class Boss extends Enemy {
     rock.castShadow = true; rock.visible = false;
     game.scene.add(rock);
     this.rock = rock;
-    this.eyeLight = new THREE.PointLight(0xff6020, 0, 9, 2);
+    this.eyeLight = new Emitter(0xff6020, 0, 9, 2);
     m.sk.bones.head.add(this.eyeLight); this.eyeLight.position.set(m.eye[0], m.eye[1], m.eye[2] + 0.4);
   }
 

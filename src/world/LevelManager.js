@@ -188,7 +188,9 @@ export class LevelManager {
     // pickups
     this.updatePickups(dt);
     // interact prompt
-    const it = this.nearestInteractable(pl);
+    const threat = g.enemies.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state) && Math.hypot(e.pos.x - pl.pos.x, e.pos.z - pl.pos.z) < 12);
+    this.canInteract = !threat && pl.alive && g.state === 'playing';
+    const it = this.canInteract ? this.nearestInteractable(pl) : null;
     g.hud.prompt(it ? it.prompt : null);
     // laurels spin
     for (const l of this.laurels) if (l.obj.visible) {
@@ -270,8 +272,8 @@ export class LevelManager {
     } else {
       // a small glass ember with a soft halo
       const color = kind === 'health' ? 0xff2a38 : 0xff8a20;
-      obj = new THREE.Mesh(g.assets.geometry('orb', () => new THREE.SphereGeometry(0.1, 20, 14)), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0 }));
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+      obj = new THREE.Mesh(g.assets.geometry('orb', () => new THREE.SphereGeometry(0.1, 20, 14)), (this.orbMat ||= {})[kind] ||= new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0 }));
+      const halo = new THREE.Sprite((this.haloMat ||= {})[kind] ||= new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
       halo.scale.setScalar(0.75); obj.add(halo);
     }
     obj.position.set(pos.x, (pos.y || 0) + 1, pos.z);
@@ -348,6 +350,7 @@ export class LevelManager {
     return best;
   }
   tryInteract(pl) {
+    if (!this.canInteract || performance.now() - (this.game.ui.loreClosed || 0) < 350) return false;
     const it = this.nearestInteractable(pl);
     if (!it) return false;
     pl.facing = Math.atan2(it.x - pl.pos.x, it.z - pl.pos.z);

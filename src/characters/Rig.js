@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { JOINTS as OLD_JOINTS, POSE_SIZE, HY, HZ } from './EulerClips.js';
 
 // Skinned-character rig. All joints share one axis-aligned rest pose (T-pose), so any clip plays on
-// any body. Clips come from public/assets/anims.bin (motion library retargeted offline, see
+// any body. Clips come from public/models/anims.bin (motion library retargeted offline, see
 // tools/blender/retarget.py) and are blended as quaternions: crossfades, directional locomotion,
 // an upper-body overlay and a springy additive flinch.
 

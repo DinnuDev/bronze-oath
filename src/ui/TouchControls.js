@@ -91,7 +91,19 @@ export class TouchControls {
     return s === 'on' || (s === 'auto' && (this.seenTouch || matchMedia('(pointer: coarse)').matches));
   }
   refresh() { this.el.dataset.enabled = this.enabled ? '1' : '0'; this.layout(); }
-  show(v) { this.el.classList.toggle('hidden', !v || !this.enabled); }
+  show(v) {
+    const on = v && this.enabled;
+    if (!on) this.reset();
+    this.el.classList.toggle('hidden', !on);
+  }
+  /** let go of everything: a hidden element never receives the finger-up, which used to leave the stick dead */
+  reset() {
+    const input = this.game.input;
+    this.stick = null; this.look = null;
+    input.touchAxis.x = input.touchAxis.y = 0; input.touchHeld.clear();
+    this.knob.style.transform = ''; this.base.classList.remove('active'); this.base.style.left = this.base.style.top = '';
+    for (const b of this.el.querySelectorAll('.tb.down')) b.classList.remove('down');
+  }
   layout() {
     const h = window.visualViewport?.height || innerHeight, w = window.visualViewport?.width || innerWidth;
     const s = Math.min(w, h);

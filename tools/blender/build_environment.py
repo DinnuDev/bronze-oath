@@ -2,7 +2,7 @@
 import sys,os,json;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 from PIL import Image,ImageDraw
-OUT=os.environ.get('OUT','/home/claude/bronze-oath/public/assets');SRC=os.environ.get('POLYHAVEN','/home/claude/src_assets');rs=np.random.RandomState(11)
+OUT=os.environ.get('OUT','/home/claude/bronze-oath/public/models');SRC=os.environ.get('POLYHAVEN','/home/claude/src_assets');rs=np.random.RandomState(11)
 os.makedirs(OUT,exist_ok=True)
 def block(c,s,mat='marble',res=.35,r=.03,chip=.06,f=2.2,rot=None,amp=.006,seed=0):
     """weathered ashlar block: rounded, chipped edges"""

@@ -3,7 +3,7 @@ import sys,os,json;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 import mhbody
 from mhbody import make,bind,offsets
-OUT=os.environ.get('OUT','/home/claude/bronze-oath/public/assets');rs=np.random.RandomState(7);SKT=15000
+OUT=os.environ.get('OUT','/home/claude/bronze-oath/public/models');rs=np.random.RandomState(7);SKT=15000
 def base(tg,h):
     b=make(tg,h);b['bodyF']=[tuple(i-1 for i,_ in f) for f in b['F']['body']];b['Q']=bind(b['P'])
     hv=[i for i in b['body'] if b['W'][i,JI['head']]>.9];H=b['V'][hv];b['hb']=(H.min(0),H.max(0));return b

@@ -1,11 +1,11 @@
-// Compress every GLB in public/assets (quantised vertices + meshopt). Run after the Blender scripts:
+// Compress every GLB in public/models (quantised vertices + meshopt). Run after the Blender scripts:
 //   npm i --no-save @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer && node tools/blender/pack.mjs
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { reorder, weld, dedup } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import { readdirSync, statSync } from 'node:fs';
-const dir = process.argv[2] || 'public/assets';
+const dir = process.argv[2] || 'public/models';
 await MeshoptEncoder.ready; await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
 for (const f of readdirSync(dir).filter((x) => x.endsWith('.glb'))) {

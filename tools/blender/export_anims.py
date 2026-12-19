@@ -1,4 +1,4 @@
-"""Bake the chosen clips to public/assets/anims.bin (int16 quaternions @30fps) + anims.json."""
+"""Bake the chosen clips to public/models/anims.bin (int16 quaternions @30fps) + anims.json."""
 import sys,json,os,numpy as np
 from retarget import Lib
 from mhbody import JOINTS,PARENT

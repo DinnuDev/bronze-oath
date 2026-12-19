@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Emitter } from '../LightPool.js';
 import { makeSky, makeOcean, lavaMaterial, fireWallMaterial, makeTerrain, terrainMaterial, PropKit } from '../Environment.js';
 import { WIND } from '../../core/AssetManager.js';
 import { buildStatue } from '../../characters/Models.js';
@@ -134,8 +135,8 @@ export default {
     }
     updaters.push((dt, t) => { lava.uniforms.uT.value = t; });
     const lavaLights = [];
-    for (let i = 0; i < Math.min(q.pointLights, 3); i++) {
-      const pl = new THREE.PointLight(0xff5a1a, 22, 22, 1.6); pl.position.set(i % 2 ? 11 : -11, 1.4, -136 - i * 22); group.add(pl); lavaLights.push(pl);
+    for (let i = 0; i < 3; i++) {
+      const pl = new Emitter(0xff5a1a, 22, 22, 1.6); pl.position.set(i % 2 ? 11 : -11, 1.4, -136 - i * 22); group.add(pl); lavaLights.push(pl);
     }
     updaters.push((dt, t) => { lavaLights.forEach((l, i) => (l.intensity = 20 + Math.sin(t * 3 + i * 2) * 4)); if (Math.random() < 0.5 * q.particles) game.particles.burst('ember', new THREE.Vector3((Math.random() < 0.5 ? -1 : 1) * (9 + Math.random() * 5), -0.2, -126 - Math.random() * 60), 1); });
 
@@ -224,7 +225,7 @@ export default {
     W.addCircle(-8.5, -115, 4.5);
     const altarStone = kit.brazier(); altarStone.position.set(-2.6, 0, -115); altarStone.scale.setScalar(1.15); group.add(altarStone);
     W.addCircle(-2.6, -115, 0.8);
-    const flameLight = new THREE.PointLight(0x7fb8ff, 3, 12, 2); flameLight.position.set(-2.6, 2, -115); group.add(flameLight);
+    const flameLight = new Emitter(0x7fb8ff, 3, 12, 2); flameLight.position.set(-2.6, 2, -115); group.add(flameLight);
     const checkpoints = [{
       id: 'shrine', x: -1.2, z: -115, r: 3.4, facing: Math.PI, lit: false, clears: ['e1', 'e2', 'e3'],
       setLit(v) { this.lit = v; flameLight.color.set(v ? 0xffb050 : 0x7fb8ff); flameLight.intensity = v ? 14 : 3; },
@@ -255,7 +256,7 @@ export default {
     const braziers = [[-6, -190], [6, -190], [-14, -240], [14, -240], [5, -112], [5, -118]];
     braziers.forEach(([x, z], i) => {
       const b = kit.brazier(); b.position.set(x, 0, z); group.add(b); W.addCircle(x, z, 0.5);
-      if (i < q.pointLights) { const l = new THREE.PointLight(0xff8a3a, 10, 14, 2); l.position.set(x, 2, z); group.add(l); updaters.push((dt, t) => (l.intensity = 9 + Math.sin(t * 11 + i) * 1.4)); }
+      { const l = new Emitter(0xff8a3a, 10, 14, 2); l.position.set(x, 2, z); group.add(l); updaters.push((dt, t) => (l.intensity = 9 + Math.sin(t * 11 + i) * 1.4)); }
       updaters.push(() => { if (Math.random() < 0.6 * q.particles) game.particles.burst('fire', new THREE.Vector3(x, 1.25, z), 1, { size: 0.32, spread: 0.25 }); });
     });
 
@@ -293,7 +294,7 @@ export default {
     breakables.push({ kind: 'wall', heavyOnly: true, pos: new THREE.Vector3(7.6, 0, -74), r: 1.4, obj: wall, collider: wallBox });
     // alcove walls so the secret area reads as a room
     for (const [x, z, ry, n] of [[13.2, -80.7, 0, 'wallA'], [13.2, -67.3, Math.PI, 'wallA'], [18.6, -74, Math.PI / 2, 'crackwall']]) { const m = kit.piece(n); m.position.set(x, 0, z); m.rotation.y = ry; group.add(m); }
-    const alcoveLight = new THREE.PointLight(0xffc070, 6, 10, 2); alcoveLight.position.set(14, 3, -74); group.add(alcoveLight);
+    const alcoveLight = new Emitter(0xffc070, 6, 10, 2); alcoveLight.position.set(14, 3, -74); group.add(alcoveLight);
 
     // ---------------- interactables: lore stelae, chest, altar
     const interactables = [];
@@ -317,7 +318,7 @@ export default {
     // altar of the oath (level end)
     const altarG = new THREE.Group(); altarG.position.set(0, 0, -239);
     const wreath = kit.laurel(false); wreath.position.y = 2.5; wreath.scale.setScalar(1.6);
-    const altarLight = new THREE.PointLight(0xffd070, 0, 14, 2); altarLight.position.y = 3;
+    const altarLight = new Emitter(0xffd070, 0, 14, 2); altarLight.position.y = 3;
     altarG.add(kit.piece('altar'), wreath, altarLight); group.add(altarG);
     W.addBox(-3.4, 3.4, -242.4, -235.6, 0.4, false);
     W.addBox(-1.1, 1.1, -239.7, -238.3);
@@ -344,7 +345,7 @@ export default {
     for (const [x, z, off] of [[-3, -142, 0], [3.5, -152, 1.6], [-2, -166, 3.0], [2.6, -176, 0.8], [-4.5, -159, 2.3]]) {
       const crack = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), ventMat); crack.rotation.x = -Math.PI / 2; crack.position.set(x, 0.03, z); group.add(crack);
       const pillar = game.fx.makePillar(); pillar.position.set(x, 0, z); pillar.visible = false; group.add(pillar);
-      const light = new THREE.PointLight(0xff6010, 2, 12, 2); light.position.set(x, 1.5, z); group.add(light);
+      const light = new Emitter(0xff6010, 2, 12, 2); light.position.set(x, 1.5, z); group.add(light);
       hazards.push({ x, z, y: 0, r: 1.6, period: 4.6, offset: off, t: 0, pillar, light });
     }
 

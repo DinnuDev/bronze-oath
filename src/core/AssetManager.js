@@ -4,9 +4,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { loadClips } from '../characters/Rig.js';
 
 // Loads the Blender-authored GLBs, baked character atlases, tiling PBR surfaces and animation data,
-// and builds the shared materials. Files live in public/assets and are precached for offline play.
+// and builds the shared materials. Files live in public/models and are precached for offline play.
 
-const BASE = './assets/';
+const BASE = './models/';
 const CHARACTERS = ['hero', 'raider', 'bone', 'sentinel', 'harpy', 'cyclops'];
 const SURFACES = ['marble', 'stoneB', 'wood', 'cloth', 'sand', 'damp', 'grass', 'cliff', 'ash', 'basalt', 'paving'];
 

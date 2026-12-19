@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Emitter } from './LightPool.js';
 import { WIND } from '../core/AssetManager.js';
 
 // Shared environment building blocks: sky dome, ocean and lava shaders, terrain,
@@ -280,7 +281,7 @@ export class PropKit {
       O.position.set(Math.cos(a) * r, Math.sin(a) * r, side * 0.022); O.rotation.set(0, 0, a + side * 0.55); O.scale.setScalar(1); O.updateMatrix(); m.setMatrixAt(i, O.matrix);
     }
     g.add(m, new THREE.Mesh(this.A.geometry('laurelRing', () => new THREE.TorusGeometry(0.32, 0.013, 8, 48, Math.PI * 1.8).rotateZ(0.6)), this.M.gold));
-    if (glow) { const l = new THREE.PointLight(0xffc860, 2.5, 5, 2); g.add(l); }
+    if (glow) { const l = new Emitter(0xffc860, 2.5, 5, 2); g.add(l); }
     return g;
   }
 }

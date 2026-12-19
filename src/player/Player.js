@@ -44,7 +44,7 @@ export class Player {
     this.hitSet = new Set();
     this.speed = 0;
     this.trailOn = false;
-    this.atkPhase = 'swing'; this.invuln = false; this.setLock(null);
+    this.hitLag = 0; this.interactTarget = null; this.atkPhase = 'swing'; this.invuln = false; this.setLock(null);
     this.anim.play('idle', 0, { restart: true });
     this.cape.reset();
     this.armor = false;
@@ -87,6 +87,10 @@ export class Player {
   // ----------------------------------------------------------------- update
   update(dt, input) {
     const g = this.game;
+    // weight on impact: only the attacker's own swing drags for a few frames, the world keeps moving
+    if (this.hitLag > 0) { this.hitLag -= dt; dt *= 0.3; }
+    // invulnerability belongs to these moves alone; anything that interrupts them also ends it
+    if (!['dodge', 'special', 'finisher', 'down'].includes(this.state)) this.invuln = false;
     this.stateT += dt;
     this.iframes = Math.max(0, this.iframes - dt);
     this.dodgeCd = Math.max(0, this.dodgeCd - dt);
@@ -298,7 +302,7 @@ export class Player {
       }, this.hitSet);
       if (n > 0 && !this.hitLanded) {
         this.hitLanded = true;
-        g.hitstop(heavy ? 0.13 : a.finish ? 0.1 : 0.06);
+        this.hitLag = heavy ? 0.085 : a.finish ? 0.07 : 0.04;
         g.camera.shake(heavy ? 0.42 : a.finish ? 0.3 : 0.14);
       }
     }
@@ -436,7 +440,7 @@ export class Player {
         this.setState('finisher'); this.finDone = false;
         this.anim.play('hvyD', 0.08, { restart: true, from: 0.1, speed: 0.82 });
         g.camera.shake(0.1);
-        g.slowmo(0.45, 0.6);
+        g.slowmo(0.6, 0.4);
         return true;
       }
     }
@@ -505,7 +509,7 @@ export class Player {
         attacker.parried(this);
         g.audio.play('parry', { at: this.pos });
         g.particles.burst('spark', this.pos.clone().setY(1.3).addScaledVector(dir, -0.5), 30, { speed: 8 });
-        g.slowmo(0.3, 0.5); g.camera.shake(0.25);
+        g.slowmo(0.5, 0.3); g.camera.shake(0.25);
         g.hud.floatText(this.pos, 'Perfect guard!', 'parry');
         this.addWrath(15);
         return 'parried';

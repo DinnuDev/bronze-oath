@@ -104,7 +104,7 @@ export class VisualEffects {
         void main(){ vec2 p = vec2(vUv.x*8.0, vUv.y*3.0 - uT*4.0); float f = n(p)*0.6 + n(p*2.1)*0.4;
           float a = smoothstep(0.25, 0.8, f + (1.0-vUv.y)*0.5) * (1.0 - vUv.y);
           vec3 c = mix(vec3(1.0,0.25,0.02), vec3(1.0,0.85,0.4), f*(1.0-vUv.y));
-          gl_FragColor = vec4(c*2.0, a); }`,
+          gl_FragColor = vec4(c*0.9, a*0.55); }`,
     });
     this.pillarGeo = pillarGeo;
     this.time = 0;

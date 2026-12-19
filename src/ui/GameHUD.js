@@ -83,7 +83,7 @@ export class GameHUD {
     this.game.touch?.setSpecialReady(f >= 1);
   }
   flashWrath() { this.wrBar.classList.remove('deny'); void this.wrBar.offsetWidth; this.wrBar.classList.add('deny'); }
-  setCoins(n) { this.coinsEl.textContent = n; this.coinsEl.parentElement.classList.remove('pop'); void this.coinsEl.offsetWidth; this.coinsEl.parentElement.classList.add('pop'); }
+  setCoins(n) { this.coinsEl.textContent = n; this.coinsEl.parentElement.animate?.([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 180); }
   setLaurels(n, t) { this.laurelEl.textContent = `${n}/${t}`; }
   setWeapon(w, lvl) { this.wName.textContent = w.name; this.wLvl.textContent = lvl ? `+${lvl}` : ''; this.game.touch?.setWeapon(w); }
 
@@ -136,7 +136,7 @@ export class GameHUD {
       const el = document.createElement('div'); el.className = 'marker';
       el.innerHTML = '<div class="mhp"><i></i></div><div class="mfin">✦</div><div class="mtel">!</div><div class="mlock"></div>';
       this.world.appendChild(el);
-      m = { el, fill: el.querySelector('.mhp i'), shownT: 0, tel: 0 };
+      m = { el, hpEl: el.querySelector('.mhp'), fill: el.querySelector('.mhp i'), shownT: 0, tel: 0 };
       this.markers.set(e, m);
     }
     if (kind === 'finish') m.el.classList.add('finish');
@@ -198,7 +198,7 @@ export class GameHUD {
       m.el.style.transform = `translate(${o.x}px, ${o.y}px)`;
       m.el.classList.toggle('fin', !!e.finishable);
       m.el.classList.toggle('tel', m.tel > 0);
-      m.el.querySelector('.mhp').style.opacity = m.shownT > 0 ? 1 : 0;
+      m.hpEl.style.opacity = m.shownT > 0 ? 1 : 0;
     }
     if (g.settings.showFps) { this.fpsT = (this.fpsT || 0) - dt; if (this.fpsT <= 0) { this.fpsT = 0.5; this.fpsEl.textContent = `${Math.round(g.perf.fps)} fps · ${Math.round(g.renderer.scale * 100)}% res · ${g.renderer.presetName}`; } }
   }

@@ -49,7 +49,7 @@ export class Enemy {
     this.ringR = this.def.range + 1.4 + Math.random() * 1.6;
     this.hasToken = false;
     this.finishable = false;
-    this.executing = false;
+    this.executing = false; this.hitLag = 0; this.struck = false; this.nextAtk = null; this.rising = false;
     this.burnT = 0;
     this.spawning = opts.fx ? 0.8 : 0;
     this.obj.visible = true;
@@ -74,6 +74,7 @@ export class Enemy {
 
   update(dt) {
     const g = this.game;
+    if (this.hitLag > 0) { this.hitLag -= dt; dt *= 0.25; }
     this.stateT += dt;
     if (this.spawning > 0) {
       this.spawning = Math.max(0, this.spawning - dt);
@@ -292,6 +293,7 @@ export class Enemy {
     if (burn) this.burnT = 3;
     this.knock.addScaledVector(dir, knock / Math.max(this.def.mass, 0.4));
     this.poise -= dmg * (heavy ? 2 : 1);
+    this.hitLag = heavy ? 0.08 : 0.045;
     const lx = dir.x * fz - dir.z * fx, lz = dir.x * fx + dir.z * fz; // blow direction in this body's space
     this.anim.flinch(lx, lz, heavy ? 9 : 6);
     if (launch && this.def.mass <= 1 && !this.def.flying && !this.executing) { this.knockDown(dir, knock); return 'stagger'; }

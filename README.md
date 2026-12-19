@@ -59,7 +59,7 @@ src/
     TouchControls.js       Multi-touch stick, action cluster, drag-to-look
   styles/main.css, hud.css
 tools/blender/             Blender (bpy) pipeline that authors every model, texture atlas and animation file
-public/assets/             Its output, packed for the web (GLB + WebP + int16 animation data)
+public/models/             Its output, packed for the web (GLB + WebP + int16 animation data)
 dev/                       Test tools (scripted Playwright play-tests)
 ```
 
@@ -160,3 +160,10 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - **Graphics preset changes** to model detail, shadow-map size and anti-aliasing fully apply after a reload.
 - **Orientation.** On iOS, landscape can't be locked programmatically, so the game adapts to portrait instead of asking you to rotate.
 - **Embedded preview.** When the game runs inside a sandboxed preview frame (such as a hosted artifact page), service workers and sometimes IndexedDB are blocked by that frame. The game still runs, but offline install and persistent saves need a normal deployment.
+
+## Performance notes
+
+- `src/world/LightPool.js` keeps a constant number of real point lights (1 / 2 / 4 by preset) and moves them to the strongest nearby emitters. Add new glows as an `Emitter`, not a `THREE.PointLight`: changing the light count recompiles every material mid-fight.
+- `Game.prewarm()` draws each enemy type and pickup once behind the loading screen, so nothing compiles on the first hit.
+- Hits use per-character `hitLag`; the global hitstop is reserved for the biggest blows.
+- Models live in `public/models` (not `assets`) so that they are revalidated rather than cached as immutable.

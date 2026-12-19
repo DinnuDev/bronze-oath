@@ -102,6 +102,9 @@ export class Renderer {
   }
 
   render(scene, camera, dt) {
+    const every = this.preset.shadowEvery || 1, sm = this.r.shadowMap;
+    sm.autoUpdate = every === 1;
+    if (every > 1 && (this.frameN = (this.frameN || 0) + 1) % every === 0) sm.needsUpdate = true;
     this.flash = Math.max(0, this.flash - dt * 2.5);
     if (this.usePost) {
       this.grade.uniforms.uFlash.value = this.flash;
