@@ -73,7 +73,7 @@ export class EnemyManager {
         const b = this.list[j]; if (!b.alive) continue;
         push(a, b, 0.5);
       }
-      if (pl.alive && Math.abs(pl.pos.y - a.pos.y) < 1.5) push(a, pl, a.type === 'cyclops' ? 0.15 : 0.85);
+      if (pl.alive && Math.abs(pl.pos.y - a.pos.y) < 1.5) push(a, pl, a.state === 'down' ? 0 : a.type === 'cyclops' ? 1 : a.type === 'sentinel' ? 0.8 : 0.4);
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const e = this.list[i];

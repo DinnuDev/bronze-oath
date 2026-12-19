@@ -36,7 +36,7 @@ export class Game {
     progress(0.08, 'Reading the oath…');
     this.renderer = new Renderer(this.canvas, SaveManager.resolvePreset(this.settings));
     this.perf = new PerformanceManager(this.renderer);
-    this.assets = new AssetManager(this.renderer.r);
+    this.assets = new AssetManager(this.renderer.r, this.renderer.preset);
     await this.assets.build((f, label) => progress(0.08 + f * 0.6, `Forging ${label}…`));
     initModels(this.assets);
     this.scene = new THREE.Scene();
@@ -284,10 +284,10 @@ export class Game {
       else if (this.state === 'paused') this.ui.back();
     }
     let scale = 1;
-    if (this.hitstopT > 0) { this.hitstopT -= realDt; scale = 0.04; }
+    if (this.hitstopT > 0) { this.hitstopT -= realDt; scale = 0.06; }
     else if (this.slowT > 0) { this.slowT -= realDt; scale = this.slowScale; }
     const dt = this.state === 'paused' ? 0 : realDt * scale;
-    this.time += dt;
+    this.time += dt; this.dt = dt;
     const active = this.state === 'playing' || this.state === 'cine' || this.state === 'dead' || this.state === 'complete' || this.state === 'menu';
     if (active) {
       this.tickTimers(dt);
@@ -298,7 +298,7 @@ export class Game {
       this.fx.update(dt);
       const md = this.player.moveDir;
       this.camera.update(this.state === 'paused' ? 0 : realDt * (scale < 0.1 ? 0.3 : 1), {
-        player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1, moveYaw: Math.atan2(md?.x || 0, md?.z || 1),
+        player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1 && this.player.state === 'loco', lock: this.player.lockTarget, moveYaw: Math.atan2(md?.x || 0, md?.z || 1),
       });
       this.audio.setListener(this.camera.cam.position, this.camera.yaw);
       if (this.state === 'playing') this.updateMusic(realDt);
@@ -313,7 +313,7 @@ export class Game {
   /** Deterministic fixed-step simulation (used by automated tests; not part of normal play). */
   debugStep(seconds, dt = 1 / 30) {
     for (let t = 0; t < seconds; t += dt) {
-      this.time += dt;
+      this.time += dt; this.dt = dt;
       this.tickTimers(dt);
       this.player.update(dt, this.input);
       this.enemies.update(dt);
@@ -321,7 +321,7 @@ export class Game {
       this.particles.update(dt);
       this.fx.update(dt);
       const md = this.player.moveDir;
-      this.camera.update(dt, { player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1, moveYaw: Math.atan2(md?.x || 0, md?.z || 1) });
+      this.camera.update(dt, { player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1 && this.player.state === 'loco', lock: this.player.lockTarget, moveYaw: Math.atan2(md?.x || 0, md?.z || 1) });
       this.hud.update(dt);
       if (this.hitstopT > 0) this.hitstopT -= dt;
       if (this.slowT > 0) this.slowT -= dt;

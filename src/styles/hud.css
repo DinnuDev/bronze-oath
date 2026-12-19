@@ -86,6 +86,7 @@ kbd { display: inline-grid; place-content: center; min-width: 28px; height: 28px
 .tb.special { right: calc(10px * var(--u)); bottom: calc(176px * var(--u)); width: calc(56px * var(--u)); height: calc(56px * var(--u)); color: #8a5a3a; }
 .tb.special.ready { color: #ffd060; border-color: #ffd060; box-shadow: 0 0 18px #ff9a30; animation: pulse 1s infinite; }
 .tb.weapon { right: calc(170px * var(--u)); bottom: calc(80px * var(--u)); width: calc(48px * var(--u)); height: calc(48px * var(--u)); }
+.tb.lock { right: calc(228px * var(--u)); bottom: calc(66px * var(--u)); width: calc(46px * var(--u)); height: calc(46px * var(--u)); }
 .tb.interact { right: calc(84px * var(--u)); bottom: calc(158px * var(--u)); width: calc(58px * var(--u)); height: calc(58px * var(--u)); border-color: var(--gold); }
 .touch:not(.hidden) ~ .hud .hud-prompt { bottom: 40%; }
 
@@ -102,3 +103,6 @@ kbd { display: inline-grid; place-content: center; min-width: 28px; height: 28px
   .stick-zone { width: 50%; height: 45%; }
   .look-zone { width: 50%; height: 55%; top: 20%; }
 }
+
+.marker .mlock { display: none; position: absolute; left: 0; top: 34px; width: 18px; height: 18px; transform: translate(-50%, 0) rotate(45deg); border: 2px solid #ffd27a; box-shadow: 0 0 10px #ff9a30, inset 0 0 6px #ff9a30; }
+.marker.lock .mlock { display: block; }

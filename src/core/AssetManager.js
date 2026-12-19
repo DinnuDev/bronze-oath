@@ -1,41 +1,22 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadClips } from '../characters/Rig.js';
 
-// Generates and caches all procedural textures and shared materials.
-// Every asset in the game is original and produced at runtime, so the build ships no
-// third-party art. Textures are created once and reused across levels.
+// Loads the Blender-authored GLBs, baked character atlases, tiling PBR surfaces and animation data,
+// and builds the shared materials. Files live in public/assets and are precached for offline play.
 
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-}
-
-// value noise on a wrapping grid
-function makeNoise(size, seed) {
-  const r = rng(seed);
-  const g = new Float32Array(size * size).map(() => r());
-  return (x, y) => {
-    const xi = Math.floor(x), yi = Math.floor(y);
-    const xf = x - xi, yf = y - yi;
-    const i = (a, b) => g[((b % size + size) % size) * size + ((a % size + size) % size)];
-    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = i(xi, yi), b = i(xi + 1, yi), c = i(xi, yi + 1), d = i(xi + 1, yi + 1);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
-}
-
-function fbm(n, x, y, oct = 5, period = 8) {
-  let s = 0, amp = 0.5, f = 1;
-  for (let o = 0; o < oct; o++) { s += amp * n(x * f * period, y * f * period); amp *= 0.5; f *= 2; }
-  return s;
-}
+const BASE = './assets/';
+const CHARACTERS = ['hero', 'raider', 'bone', 'sentinel', 'harpy', 'cyclops'];
+const SURFACES = ['marble', 'stoneB', 'wood', 'cloth', 'sand', 'damp', 'grass', 'cliff', 'ash', 'basalt', 'paving'];
 
 export class AssetManager {
-  constructor(renderer) {
+  constructor(renderer, preset) {
     this.renderer = renderer;
-    this.tex = {};
-    this.mat = {};
-    this.geo = new Map();
-    this.maxAniso = renderer.capabilities.getMaxAnisotropy();
+    this.preset = preset;
+    this.tex = {}; this.mat = {}; this.geo = new Map(); this.chars = {}; this.gear = {}; this.arch = {}; this.rocks = {}; this.tree = {};
+    this.maxAniso = Math.min(preset.aniso || 4, renderer.capabilities.getMaxAnisotropy());
+    this.gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); this.tl = new THREE.TextureLoader();
   }
 
   geometry(key, make) {
@@ -44,152 +25,127 @@ export class AssetManager {
     return g;
   }
 
-  // height function (0..1) -> albedo canvas + normal map
-  makeTextureSet(name, size, heightFn, colorFn, { repeat = 1, normalStrength = 2, roughFn = null } = {}) {
-    const h = new Float32Array(size * size);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = heightFn(x / size, y / size);
-    const albedo = document.createElement('canvas'); albedo.width = albedo.height = size;
-    const nrm = document.createElement('canvas'); nrm.width = nrm.height = size;
-    const ac = albedo.getContext('2d'), nc = nrm.getContext('2d');
-    const ai = ac.createImageData(size, size), ni = nc.createImageData(size, size);
-    let rough = null, ri = null, rc = null;
-    if (roughFn) { rough = document.createElement('canvas'); rough.width = rough.height = size; rc = rough.getContext('2d'); ri = rc.createImageData(size, size); }
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const i = y * size + x, v = h[i];
-      const [r, g, b] = colorFn(v, x / size, y / size);
-      ai.data[i * 4] = r; ai.data[i * 4 + 1] = g; ai.data[i * 4 + 2] = b; ai.data[i * 4 + 3] = 255;
-      const hl = h[y * size + ((x - 1 + size) % size)], hr = h[y * size + ((x + 1) % size)];
-      const hu = h[((y - 1 + size) % size) * size + x], hd = h[((y + 1) % size) * size + x];
-      let nx = (hl - hr) * normalStrength, ny = (hu - hd) * normalStrength, nz = 1;
-      const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
-      ni.data[i * 4] = (nx * 0.5 + 0.5) * 255; ni.data[i * 4 + 1] = (ny * 0.5 + 0.5) * 255; ni.data[i * 4 + 2] = (nz * 0.5 + 0.5) * 255; ni.data[i * 4 + 3] = 255;
-      if (ri) { const rv = roughFn(v) * 255; ri.data[i * 4] = rv; ri.data[i * 4 + 1] = rv; ri.data[i * 4 + 2] = rv; ri.data[i * 4 + 3] = 255; }
-    }
-    ac.putImageData(ai, 0, 0); nc.putImageData(ni, 0, 0); if (rc) rc.putImageData(ri, 0, 0);
-    const wrap = (c, srgb) => {
-      const t = new THREE.CanvasTexture(c);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
-      t.anisotropy = Math.min(8, this.maxAniso);
-      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    };
-    const set = { map: wrap(albedo, true), normalMap: wrap(nrm, false) };
-    if (rough) set.roughnessMap = wrap(rough, false);
-    this.tex[name] = set;
-    return set;
+  async texture(file, srgb = false, repeat = true) {
+    const t = await this.tl.loadAsync(BASE + file + '.webp');
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.flipY = false; t.anisotropy = this.maxAniso;
+    return t;
+  }
+  async surface(name) {
+    const [map, normalMap, orm] = await Promise.all([this.texture(`t_${name}_col`, true), this.texture(`t_${name}_nor`), this.texture(`t_${name}_orm`)]);
+    this.tex[name] = { map, normalMap, orm };
+  }
+  async atlas(name, emissive) {
+    const [map, normalMap, orm, emi] = await Promise.all([this.texture(`${name}_col`, true, false), this.texture(`${name}_nor`, false, false), this.texture(`${name}_orm`, false, false), emissive ? this.texture(`${name}_emi`, true, false) : null]);
+    const m = new THREE.MeshStandardMaterial({ map, normalMap, aoMap: orm, roughnessMap: orm, metalnessMap: orm, metalness: 1, roughness: 1.25 });
+    if (emi) { m.emissiveMap = emi; m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = 3; }
+    return m;
   }
 
-  /** Builds all textures. onStep(fraction, label) is awaited between steps so the loading bar animates. */
   async build(onStep) {
-    const steps = [
-      ['marble', () => {
-        const n = makeNoise(64, 11), n2 = makeNoise(64, 12);
-        this.makeTextureSet('marble', 256, (x, y) => {
-          const v = fbm(n, x, y, 5, 4);
-          return 0.5 + 0.5 * Math.sin((x * 6 + y * 3 + v * 7) * Math.PI);
-        }, (v, x, y) => {
-          const vein = Math.pow(1 - Math.abs(v * 2 - 1), 10);
-          const base = 226 - fbm(n2, x, y, 3, 8) * 26;
-          return [base - vein * 70, base - 4 - vein * 72, base - 12 - vein * 70];
-        }, { normalStrength: 1.2 });
-      }],
-      ['stone', () => {
-        const n = makeNoise(64, 21);
-        this.makeTextureSet('stone', 256, (x, y) => fbm(n, x, y, 6, 6), (v) => {
-          const c = 108 + v * 90; return [c * 1.05, c * 0.97, c * 0.86];
-        }, { normalStrength: 4, roughFn: (v) => 0.75 + v * 0.25 });
-      }],
-      ['sand', () => {
-        const n = makeNoise(64, 31);
-        this.makeTextureSet('sand', 256, (x, y) => fbm(n, x, y, 5, 10) + 0.15 * Math.sin((x + fbm(n, y, x, 2, 3) * 0.2) * 80), (v) => {
-          const c = 196 + v * 40; return [c, c * 0.86, c * 0.64];
-        }, { normalStrength: 2.5 });
-      }],
-      ['basalt', () => {
-        const n = makeNoise(64, 41);
-        this.makeTextureSet('basalt', 256, (x, y) => {
-          const v = fbm(n, x, y, 6, 5); return Math.abs(v - 0.5) * 2;
-        }, (v) => { const c = 38 + v * 50; return [c * 1.1, c * 0.95, c * 0.9]; }, { normalStrength: 5 });
-      }],
-      ['bronze', () => {
-        const n = makeNoise(64, 51);
-        this.makeTextureSet('bronze', 128, (x, y) => fbm(n, x, y, 4, 8), (v) => [180 + v * 50, 118 + v * 36, 56 + v * 20], {
-          normalStrength: 0.6, roughFn: (v) => 0.25 + v * 0.35,
-        });
-      }],
-      ['leather', () => {
-        const n = makeNoise(64, 61);
-        this.makeTextureSet('leather', 128, (x, y) => fbm(n, x, y, 5, 12), (v) => [96 + v * 40, 60 + v * 25, 36 + v * 16], { normalStrength: 2 });
-      }],
-      ['cloth', () => {
-        const n = makeNoise(64, 71);
-        this.makeTextureSet('cloth', 128, (x, y) => 0.5 + 0.25 * Math.sin(x * 128 * Math.PI) * Math.sin(y * 128 * Math.PI) + fbm(n, x, y, 3, 6) * 0.4,
-          (v) => [255 * (0.62 + v * 0.2), 255 * (0.62 + v * 0.2), 255 * (0.62 + v * 0.2)], { normalStrength: 1.5 });
-      }],
-      ['skin', () => {
-        const n = makeNoise(64, 81);
-        this.makeTextureSet('skin', 128, (x, y) => fbm(n, x, y, 4, 14), (v) => [255 * (0.85 + v * 0.15), 255 * (0.85 + v * 0.15), 255 * (0.85 + v * 0.15)], { normalStrength: 0.8 });
-      }],
-      ['bone', () => {
-        const n = makeNoise(64, 91);
-        this.makeTextureSet('bone', 128, (x, y) => fbm(n, x, y, 5, 8), (v) => [215 - v * 60, 205 - v * 60, 175 - v * 60], { normalStrength: 2.5 });
-      }],
-      ['paving', () => {
-        const n = makeNoise(64, 101), n2 = makeNoise(64, 102);
-        const tiles = 4;
-        this.makeTextureSet('paving', 256, (x, y) => {
-          const tx = x * tiles, ty = y * tiles + (Math.floor(x * tiles) % 2) * 0.5;
-          const fx = tx - Math.floor(tx), fy = ty - Math.floor(ty);
-          const edge = Math.min(fx, 1 - fx, fy, 1 - fy);
-          const groove = Math.min(1, edge / 0.035);
-          return groove * (0.75 + fbm(n, x, y, 4, 8) * 0.25) - fbm(n2, x, y, 3, 16) * 0.1;
-        }, (v, x, y) => {
-          const tx = Math.floor(x * tiles), ty = Math.floor(y * tiles + (tx % 2) * 0.5);
-          const k = ((tx * 7 + ty * 13) % 5) / 5;
-          const c = (150 + k * 40) * (0.55 + v * 0.45);
-          return [c * 1.04, c * 0.98, c * 0.88];
-        }, { normalStrength: 3, roughFn: (v) => 0.6 + (1 - v) * 0.4 });
-      }],
-      ['materials', () => this.buildMaterials()],
-    ];
-    for (let i = 0; i < steps.length; i++) {
-      steps[i][1]();
-      await onStep?.((i + 1) / steps.length, steps[i][0]);
+    const jobs = [];
+    const job = (label, p) => jobs.push(p.then(() => { done++; onStep?.(done / jobs.length, label); }));
+    let done = 0;
+    job('motion', Promise.all([fetch(BASE + 'anims.json').then((r) => r.json()), fetch(BASE + 'anims.bin').then((r) => r.arrayBuffer())]).then(([m, b]) => loadClips(m, b)));
+    for (const n of CHARACTERS) {
+      job(n === 'hero' ? 'the hero' : 'the enemy', (async () => {
+        const file = (n === 'hero' ? this.preset.heroLod : this.preset.enemyLod) ? `${n}_lo` : n;
+        const meta = await fetch(`${BASE}${n}.json`).then((r) => r.json());
+        const [g, material] = await Promise.all([this.gltf.loadAsync(`${BASE}${file}.glb`), this.atlas(n, meta.emit)]);
+        let sk; g.scene.traverse((o) => { if (o.isSkinnedMesh) sk = o; });
+        rimLight(material, n === 'hero' ? 0.55 : 0.4);
+        if (n === 'harpy') { material.side = THREE.DoubleSide; }
+        const rig = (geometry) => ({ meta, material, geometry, joints: sk.skeleton.bones.map((b) => b.name) });
+        this.chars[n] = rig(sk.geometry);
+        if (n === 'hero') { // the marble guardians share the hero's body at background detail
+          let lo = sk; if (file === n) (await this.gltf.loadAsync(`${BASE}hero_lo.glb`)).scene.traverse((o) => { if (o.isSkinnedMesh) lo = o; });
+          this.chars.statue = { ...rig(lo.geometry), joints: lo.skeleton.bones.map((b) => b.name) };
+        }
+      })());
     }
+    job('weapons', Promise.all([this.gltf.loadAsync(BASE + 'gear.glb'), this.atlas('gear', true)]).then(([g, material]) => {
+      rimLight(material, 0.4);
+      g.scene.traverse((o) => { if (o.isMesh) this.gear[o.name] = { geometry: o.geometry, material }; });
+    }));
+    for (const s of SURFACES) job('stone and sand', this.surface(s));
+    const lib = (file, dst) => Promise.all([this.gltf.loadAsync(BASE + file + '.glb'), fetch(BASE + file + '.json').then((r) => r.json())]).then(([g, slots]) => {
+      // nodes may hold several primitives (one per material)
+      for (const node of g.scene.children) {
+        const prims = [];
+        node.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; prims.push({ geometry: o.geometry, mat: slots[node.name][prims.length] }); } });
+        dst[node.name] = prims;
+      }
+    });
+    job('the temple', lib(this.preset.archLod ? 'arch_lo' : 'arch', this.arch)); job('the cliffs', lib('rocks', this.rocks)); job('olive trees', lib('tree', this.tree));
+    job('pottery', Promise.all([this.texture('t_pot', true), this.texture('t_sail', true), this.texture('leaf', true, false), this.texture('bark_col', true), this.texture('bark_nor')]).then(([pot, sail, leaf, bark, barkN]) => Object.assign(this.tex, { pot, sail, leaf, bark, barkN })));
+    job('boulders', Promise.all(['rockA', 'rockB', 'rockC', 'cliffA', 'cliffB'].map((n) => this.atlas(n).then((m) => { m.metalness = 0; m.metalnessMap = null; m.normalMap.wrapS = m.normalMap.wrapT = THREE.RepeatWrapping; this.mat[n] = m; }))));
+    await Promise.all(jobs);
+    if (this.preset.archLod) {
+      for (const n of ['cliffA', 'cliffB']) this.rocks[n] = this.rocks[n + '_lo'];
+      for (const n of ['rockA', 'rockB', 'rockC']) this.rocks[n] = this.rocks[n + '_mid'];
+    }
+    this.buildMaterials();
   }
 
   buildMaterials() {
-    const T = this.tex;
+    const T = this.tex, M = this.mat;
     const std = (o) => new THREE.MeshStandardMaterial(o);
-    this.mat = {
-      bronze: std({ color: 0xd8a060, metalness: 0.9, roughness: 0.32, map: T.bronze.map, normalMap: T.bronze.normalMap, roughnessMap: T.bronze.roughnessMap }),
-      bronzeDark: std({ color: 0x8a5a30, metalness: 0.85, roughness: 0.45, map: T.bronze.map, normalMap: T.bronze.normalMap }),
-      gold: std({ color: 0xffcf6a, metalness: 1, roughness: 0.22, map: T.bronze.map }),
-      iron: std({ color: 0x5b5f66, metalness: 0.85, roughness: 0.5, normalMap: T.bronze.normalMap }),
-      steel: std({ color: 0xd8dde3, metalness: 1, roughness: 0.18 }),
-      skin: std({ color: 0xc58a62, roughness: 0.62, map: T.skin.map, normalMap: T.skin.normalMap }),
-      skinDark: std({ color: 0x8c5e44, roughness: 0.66, map: T.skin.map, normalMap: T.skin.normalMap }),
-      crimson: std({ color: 0x7e140f, roughness: 0.85, map: T.cloth.map, normalMap: T.cloth.normalMap, side: THREE.DoubleSide }),
-      plume: std({ color: 0xb8231a, roughness: 0.95, map: T.cloth.map }),
-      leather: std({ color: 0xffffff, roughness: 0.8, map: T.leather.map, normalMap: T.leather.normalMap }),
-      wood: std({ color: 0x7a5030, roughness: 0.8, map: T.leather.map }),
-      tealCloth: std({ color: 0x1f4d52, roughness: 0.9, map: T.cloth.map, normalMap: T.cloth.normalMap, side: THREE.DoubleSide }),
-      blackCloth: std({ color: 0x23201f, roughness: 0.95, map: T.cloth.map, side: THREE.DoubleSide }),
-      bone: std({ color: 0xffffff, roughness: 0.7, map: T.bone.map, normalMap: T.bone.normalMap }),
-      verdigris: std({ color: 0x5f9d86, metalness: 0.6, roughness: 0.5, map: T.bronze.map, normalMap: T.bronze.normalMap }),
-      marble: std({ color: 0xffffff, roughness: 0.32, map: T.marble.map, normalMap: T.marble.normalMap }),
-      stone: std({ color: 0xffffff, roughness: 0.9, map: T.stone.map, normalMap: T.stone.normalMap, roughnessMap: T.stone.roughnessMap }),
-      paving: std({ color: 0xffffff, roughness: 0.8, map: T.paving.map, normalMap: T.paving.normalMap, roughnessMap: T.paving.roughnessMap }),
-      basalt: std({ color: 0xffffff, roughness: 0.85, map: T.basalt.map, normalMap: T.basalt.normalMap }),
-      feather: std({ color: 0x5a3a52, roughness: 0.85, map: T.cloth.map, side: THREE.DoubleSide }),
-      cyclopsSkin: std({ color: 0x8a8f72, roughness: 0.7, map: T.skin.map, normalMap: T.stone.normalMap, normalScale: new THREE.Vector2(0.6, 0.6) }),
-      eyeGlowGreen: new THREE.MeshBasicMaterial({ color: 0x7dffb0 }),
-      eyeGlowRed: new THREE.MeshBasicMaterial({ color: 0xff5530 }),
-      eyeWhite: std({ color: 0xf2e8d0, roughness: 0.2 }),
-      clay: std({ color: 0xb4643a, roughness: 0.75, map: T.stone.map }),
-      clayBlack: std({ color: 0x2a1c16, roughness: 0.5 }),
-    };
-    this.mat.marble.color.setRGB(1, 0.97, 0.92);
-    for (const t of [T.marble.map, T.marble.normalMap]) t.repeat.set(2, 3);
+    // arch pieces carry baked ambient occlusion in their vertex colours
+    const tiled = (s, o = {}) => std({ map: T[s].map, normalMap: T[s].normalMap, roughnessMap: T[s].orm, roughness: 1, metalness: 0, vertexColors: true, ...o });
+    Object.assign(M, {
+      marble: tiled('marble', { color: new THREE.Color(1.5, 1.44, 1.34), roughness: 0.82 }),
+      stoneB: tiled('stoneB', { color: new THREE.Color(1.5, 1.35, 1.15) }),
+      basaltA: tiled('basalt', { color: new THREE.Color(1.7, 1.45, 1.35) }),
+      wood: tiled('wood', { color: new THREE.Color(1.0, 0.85, 0.72) }),
+      woodDark: tiled('wood', { color: new THREE.Color(0.5, 0.4, 0.34) }),
+      roof: tiled('stoneB', { color: new THREE.Color(1.7, 0.72, 0.42) }),
+      hide: std({ color: 0x8a6a4a, roughness: 0.95, normalMap: T.cloth.normalMap, vertexColors: true, side: THREE.DoubleSide }),
+      rope: std({ color: 0x6b5232, roughness: 0.95 }),
+      bronzeT: std({ color: 0xa8682c, metalness: 1, roughness: 0.38, vertexColors: true, normalMap: T.basalt.normalMap, normalScale: new THREE.Vector2(0.25, 0.25) }),
+      bronzeDoor: std({ color: 0x5a4a2c, metalness: 0.9, roughness: 0.5, vertexColors: true, normalMap: T.basalt.normalMap, normalScale: new THREE.Vector2(0.5, 0.5) }),
+      goldT: std({ color: 0xffc058, metalness: 1, roughness: 0.28, vertexColors: true }),
+      gold: std({ color: 0xffc860, metalness: 1, roughness: 0.22 }),
+      iron: std({ color: 0x55504a, metalness: 0.9, roughness: 0.5 }),
+      pot: std({ map: T.pot, roughness: 0.42, vertexColors: true }),
+      potH: std({ color: 0x1c130e, roughness: 0.42 }),
+      sail: std({ map: T.sail, normalMap: T.cloth.normalMap, roughness: 0.95, side: THREE.DoubleSide }),
+      shieldRed: std({ color: 0x5a1410, roughness: 0.6, metalness: 0.2, vertexColors: true }),
+      black: std({ color: 0x0c0a09, roughness: 0.4 }), white: std({ color: 0xcfc2a6, roughness: 0.7 }),
+      glyph: std({ color: 0x2a211a, roughness: 1, emissive: 0xffb050, emissiveIntensity: 0 }),
+      coal: std({ color: 0x1a1412, roughness: 1, emissive: 0xff4a08, emissiveIntensity: 1.6 }),
+      bark: std({ map: T.bark, normalMap: T.barkN, roughness: 0.95 }),
+      leaf: std({ map: T.leaf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.7, color: new THREE.Color(1.5, 1.5, 1.3) }),
+      stone: std({ color: 0x8d8172, roughness: 0.95, map: T.cliff.map, normalMap: T.cliff.normalMap }),
+      crimson: std({ color: new THREE.Color(0.42, 0.035, 0.03), map: T.cloth.map, roughness: 0.95, normalMap: T.cloth.normalMap, normalScale: new THREE.Vector2(1.4, 1.4), side: THREE.DoubleSide }),
+      wallCrack: tiled('stoneB', { color: new THREE.Color(1.15, 1.0, 0.82) }),
+    });
+    M.leaf.shadowSide = THREE.DoubleSide;
+    for (const k of ['rockA', 'rockB', 'rockC', 'cliffA', 'cliffB']) M[k].color.setRGB(0.86, 0.93, 1.02);
+    M.banner = M.sail;
+    windSway(M.leaf);
+    // how the Blender material slots map to game materials
+    this.slots = { marble: M.marble, stoneB: M.stoneB, basalt: M.basaltA, wood: M.wood, woodDark: M.woodDark, roof: M.roof, hide: M.hide, rope: M.rope, bronze: M.bronzeT, bronzeDoor: M.bronzeDoor, gold: M.goldT, iron: M.iron, pot: M.pot, potH: M.potH, sail: M.sail, banner: M.sail, shieldRed: M.shieldRed, black: M.black, white: M.white, glyph: M.glyph, coal: M.coal, bark: M.bark, leaf: M.leaf, rockA: M.rockA, rockB: M.rockB, rockC: M.rockC, cliffA: M.cliffA, cliffB: M.cliffB, rockA_lo: M.rockA, rockB_lo: M.rockB, rockC_lo: M.rockC, rockA_mid: M.rockA, rockB_mid: M.rockB, rockC_mid: M.rockC, cliffA_lo: M.cliffA, cliffB_lo: M.cliffB };
   }
+}
+
+/** warm back-light so figures separate from the background */
+function rimLight(m, amount) {
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor, 0.36, 1.0);').replace('#include <opaque_fragment>', `
+      float rim = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.5);
+      outgoingLight += vec3(1.0, 0.72, 0.46) * rim * ${amount.toFixed(2)} * (0.35 + 0.65 * saturate(normal.y * 0.5 + 0.5)) * 0.6;
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'rim' + amount;
+}
+
+export const WIND = { value: 0 };
+function windSway(m) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uWind = WIND;
+    s.vertexShader = 'uniform float uWind;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float sw = sin(uWind * 1.7 + position.x * 2.3 + position.z * 1.9) * 0.035 + sin(uWind * 4.1 + position.y * 5.0) * 0.012;
+      transformed.x += sw * position.y * 0.5; transformed.z += sw * position.y * 0.35;`);
+  };
 }

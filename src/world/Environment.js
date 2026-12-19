@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { WIND } from '../core/AssetManager.js';
 
 // Shared environment building blocks: sky dome, ocean and lava shaders, terrain,
 // and original architectural props (fluted columns, temple, ships, shrine, braziers, pottery).
@@ -28,11 +28,21 @@ export function makeSky(cfg) {
         c += sunCol * (pow(s, 900.0) * 30.0 + pow(s, 14.0) * 0.5 + pow(s, 3.0) * 0.18);
         if (y > 0.0) {
           vec2 uv = vD.xz / (y + 0.12) * 1.6 + vec2(uT * 0.01, 0.0);
-          float cl = smoothstep(0.5, 0.85, fbm(uv));
-          vec3 cc = mix(cloud, sunCol * 1.4, pow(s, 4.0) * 0.8);
-          c = mix(c, cc, cl * smoothstep(0.0, 0.25, y) * 0.75);
+          // two cloud decks: stretched cirrus high up and lit cumulus banks near the horizon
+          float warp = fbm(uv * 0.7 + 3.1);
+          float cl = smoothstep(0.46, 0.82, fbm(uv * vec2(1.0, 0.55) + warp * 0.9));
+          float lit = smoothstep(0.35, 0.85, fbm(uv * vec2(1.0, 0.55) + warp * 0.9 - sunDir.xz * 0.16));
+          vec3 cc = mix(sunCol * 1.15, cloud, clamp(lit * 1.1, 0.0, 1.0));
+          cc += sunCol * pow(s, 5.0) * 1.1;
+          c = mix(c, cc, cl * smoothstep(0.0, 0.16, y) * 0.82);
+          float a = atan(vD.x, vD.z);
+          float bank = fbm(vec2(a * 5.0 + uT * 0.004, y * 16.0));
+          float bk = smoothstep(0.42, 0.7, bank + 0.16 - y * 1.9) * smoothstep(0.0, 0.03, y) * smoothstep(0.34, 0.08, y);
+          c = mix(c, mix(cloud * 0.92, sunCol * 1.25, clamp(0.25 + pow(s, 2.5) + (bank - 0.5) * 1.6, 0.0, 1.0)), bk * 0.7);
         }
         gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const m = new THREE.Mesh(geo, mat);
@@ -78,6 +88,8 @@ export function makeOcean(cfg) {
         float foam = smoothstep(4.0, 0.0, vW.z - shore) * (0.55 + 0.45 * sin(vW.x * 0.5 + uT * 2.0 + vnoise(vW.xz)*4.0));
         col = mix(col, vec3(0.95,0.92,0.85), clamp(foam, 0.0, 1.0) * 0.6);
         gl_FragColor = vec4(col, 0.94);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
@@ -104,6 +116,8 @@ void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xz; vec4 mvPositi
         vec3 hot = mix(vec3(1.05,0.2,0.02), vec3(1.6,0.62,0.12), n2);
         vec3 col = mix(hot, vec3(0.08,0.03,0.02), crust);
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
@@ -120,229 +134,152 @@ export function fireWallMaterial() {
         float f = fbm(p) * 0.7 + fbm(p * 2.2) * 0.5;
         float a = smoothstep(0.3, 0.9, f + (1.0 - vUv.y) * 0.7 - vUv.y * 0.4) * (1.0 - vUv.y) * uA;
         vec3 c = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.8, 0.35), f * (1.0 - vUv.y));
-        gl_FragColor = vec4(c * 1.15, a * 0.9); }`,
+        gl_FragColor = vec4(c * 1.15, a * 0.9);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+ }`,
   });
 }
 
 // ------------------------------------------------------------------ terrain
-export function makeTerrain(heightFn, colorFn, bounds, seg, mat) {
+/**
+ * Height-field ground. weightFn fills [sand, grass, cliff, ash] per vertex; the shader blends four scanned
+ * PBR surfaces with height-aware transitions, two-scale sampling to hide tiling, and side-projected cliffs.
+ */
+export function makeTerrain(heightFn, weightFn, bounds, seg, mat) {
   const w = bounds.x1 - bounds.x0, d = bounds.z1 - bounds.z0;
   const sx = Math.max(16, Math.round(w / seg)), sz = Math.max(16, Math.round(d / seg));
   const geo = new THREE.PlaneGeometry(w, d, sx, sz);
   geo.rotateX(-Math.PI / 2);
   geo.translate(bounds.x0 + w / 2, 0, bounds.z0 + d / 2);
-  const pos = geo.attributes.position;
-  const col = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
+  const pos = geo.attributes.position, wt = new Float32Array(pos.count * 4), out = [0, 0, 0, 0];
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const h = heightFn(x, z);
+    const x = pos.getX(i), z = pos.getZ(i), h = heightFn(x, z);
     pos.setY(i, h);
-    colorFn(x, z, h, c);
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    weightFn(x, z, h, out);
+    wt.set(out, i * 4);
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aW', new THREE.BufferAttribute(wt, 4));
   geo.computeVertexNormals();
   const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
   return m;
 }
 
+export function terrainMaterial(T, detail = true) {
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, map: T.sand.map, normalMap: detail ? T.sand.normalMap : null });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { tGrass: { value: T.grass.map }, tCliff: { value: T.cliff.map }, tAsh: { value: T.ash.map }, nGrass: { value: T.grass.normalMap }, nCliff: { value: T.cliff.normalMap }, nAsh: { value: T.ash.normalMap } });
+    s.vertexShader = 'attribute vec4 aW; varying vec4 vWt; varying vec3 vP; varying vec3 vNw;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWt = aW; vP = position; vNw = normal;');
+    s.fragmentShader = `varying vec4 vWt; varying vec3 vP; varying vec3 vNw; uniform sampler2D tGrass, tCliff, tAsh, nGrass, nCliff, nAsh; vec4 gW; vec3 gB;
+      vec3 two(sampler2D t, vec2 uv){ return mix(texture2D(t, uv).rgb, texture2D(t, uv * 0.37 + 0.31).rgb, 0.42); }
+      vec3 tri(sampler2D t, float k){ return texture2D(t, vP.zy * k).rgb * gB.x + texture2D(t, vP.xz * k).rgb * gB.y + texture2D(t, vP.xy * k).rgb * gB.z; }
+      ` + s.fragmentShader
+      .replace('#include <map_fragment>', `
+        gB = pow(abs(normalize(vNw)), vec3(4.0)); gB /= gB.x + gB.y + gB.z;
+        vec3 cS = two(map, vP.xz * 0.24) * vec3(1.32, 1.2, 1.02), cG = two(tGrass, vP.xz * 0.22) * vec3(1.1, 1.1, 0.9), cC = tri(tCliff, 0.105) * vec3(1.16, 1.14, 1.08), cA = two(tAsh, vP.xz * 0.2) * 0.9;
+        cC = mix(cC, tri(tCliff, 0.031) * 1.25, 0.4);
+        gW = vWt * (0.35 + vec4(dot(cS, vec3(0.33)), dot(cG, vec3(0.33)) * 1.15, dot(cC, vec3(0.33)), dot(cA, vec3(0.33)) * 1.6));
+        float mx = max(max(gW.x, gW.y), max(gW.z, gW.w)); gW = max(gW - mx + 0.16, 0.0); gW /= gW.x + gW.y + gW.z + gW.w;
+        diffuseColor.rgb = cS * gW.x + cG * gW.y + cC * gW.z + cA * gW.w;
+        float wet = smoothstep(0.12, -0.35, vP.y) * vWt.x; diffuseColor.rgb *= 1.0 - wet * 0.45;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.28, wet);')
+      .replace('#include <normal_fragment_maps>', detail ? `
+        vec3 nm = (texture2D(normalMap, vP.xz * 0.24).xyz * 2.0 - 1.0) * gW.x * (1.0 - wet * 0.7) + (texture2D(nGrass, vP.xz * 0.22).xyz * 2.0 - 1.0) * gW.y + (tri(nCliff, 0.105) * 2.0 - 1.0) * gW.z + (texture2D(nAsh, vP.xz * 0.2).xyz * 2.0 - 1.0) * gW.w;
+        vec3 wn = normalize(vNw); vec3 tx = normalize(cross(vec3(0.0, 0.0, 1.0), wn) + vec3(1e-4)); tx = normalize(vec3(1.0, 0.0, 0.0) - wn * wn.x); vec3 tz = cross(tx, wn);
+        normal = normalize((viewMatrix * vec4(normalize(wn + (tx * nm.x + tz * nm.y) * 0.95), 0.0)).xyz);` : '');
+  };
+  m.customProgramCacheKey = () => 'terrain' + detail;
+  return m;
+}
+
 // ------------------------------------------------------------------ props
+const O = new THREE.Object3D();
+
 export class PropKit {
-  constructor(assets) {
-    this.A = assets; this.M = assets.mat;
-  }
+  constructor(assets) { this.A = assets; this.M = assets.mat; }
 
-  flutedShaft(r = 0.55, h = 6) {
-    return this.A.geometry(`shaft${r},${h}`, () => {
-      const g = new THREE.CylinderGeometry(r * 0.86, r, h, 40, 6, false);
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
-        const a = Math.atan2(z, x), rr = Math.hypot(x, z);
-        if (Math.abs(Math.abs(y) - h / 2) < 1e-4 && rr < r * 0.5) continue;
-        const f = 1 - 0.045 * Math.pow(Math.abs(Math.cos(a * 10)), 0.6);
-        p.setX(i, x * f); p.setZ(i, z * f);
-      }
-      g.computeVertexNormals(); g.translate(0, h / 2, 0); return g;
-    });
-  }
-  capital(r = 0.55) {
-    return this.A.geometry(`capital${r}`, () => {
-      const ech = new THREE.LatheGeometry([[r * 0.85, 0], [r * 1.05, 0.12], [r * 1.25, 0.28], [r * 1.25, 0.32]].map(([a, b]) => new THREE.Vector2(a, b)), 32);
-      const abacus = new THREE.BoxGeometry(r * 2.7, 0.24, r * 2.7); abacus.translate(0, 0.44, 0);
-      return mergeGeometries([ech.toNonIndexed(), abacus.toNonIndexed()]);
-    });
-  }
-  columnBase(r = 0.55) {
-    return this.A.geometry(`cbase${r}`, () => {
-      const g = new THREE.LatheGeometry([[0, 0], [r * 1.35, 0], [r * 1.35, 0.18], [r * 1.15, 0.26], [r * 1.05, 0.34], [0, 0.34]].map(([a, b]) => new THREE.Vector2(a, b)), 32);
-      return g;
-    });
-  }
-
-  /** Instanced columns. items: [{x,z,h,broken,r,tilt}] returns group */
-  columns(items, mat, r = 0.55, h = 6) {
+  /** place one modelled piece (all its material parts) as a group */
+  piece(name, lib = this.A.arch) {
     const g = new THREE.Group();
-    const shaft = new THREE.InstancedMesh(this.flutedShaft(r, h), mat, items.length);
-    const cap = new THREE.InstancedMesh(this.capital(r), mat, items.length);
-    const base = new THREE.InstancedMesh(this.columnBase(r), mat, items.length);
-    const o = new THREE.Object3D();
-    let ci = 0;
-    items.forEach((it, i) => {
-      const sh = it.broken ? it.broken : 1;
-      o.position.set(it.x, 0.32, it.z); o.rotation.set(it.tilt || 0, it.rot || 0, 0); o.scale.set(1, sh, 1); o.updateMatrix();
-      shaft.setMatrixAt(i, o.matrix);
-      o.position.set(it.x, 0, it.z); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.updateMatrix();
-      base.setMatrixAt(i, o.matrix);
-      if (!it.broken) { o.position.set(it.x, 0.32 + h, it.z); o.updateMatrix(); cap.setMatrixAt(ci++, o.matrix); }
-    });
-    cap.count = ci;
-    for (const m of [shaft, cap, base]) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+    for (const p of lib[name]) {
+      const m = new THREE.Mesh(p.geometry, this.A.slots[p.mat] || this.M.stone);
+      m.castShadow = m.receiveShadow = true; m.userData.slot = p.mat; g.add(m);
+    }
+    return g;
+  }
+  /** many copies of one piece: one instanced draw per material */
+  scatter(name, items, { lib = this.A.arch, mat = null, shadow = true, cell = 0 } = {}) {
+    const g = new THREE.Group();
+    if (!items.length) return g;
+    // split long scatters along Z so off-screen stretches are frustum-culled
+    const groups = new Map();
+    for (const it of items) { const k = cell ? Math.floor(it.z / cell) : 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    for (const list of groups.values()) for (const p of lib[name]) {
+      const m = new THREE.InstancedMesh(p.geometry, mat || this.A.slots[p.mat], list.length);
+      list.forEach((it, i) => {
+        O.position.set(it.x, it.y || 0, it.z); O.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0, 'YXZ');
+        O.scale.set((it.s ?? 1) * (it.sx ?? 1), (it.s ?? 1) * (it.sy ?? 1), (it.s ?? 1) * (it.sz ?? it.sx ?? 1)); O.updateMatrix(); m.setMatrixAt(i, O.matrix);
+      });
+      m.castShadow = shadow; m.receiveShadow = true; m.computeBoundingSphere(); g.add(m);
+    }
     return g;
   }
 
-  fallenDrums(list, mat, r = 0.55) {
-    const geo = this.flutedShaft(r, 1.3);
-    const m = new THREE.InstancedMesh(geo, mat, list.length);
-    const o = new THREE.Object3D();
-    list.forEach((d, i) => { o.position.set(d.x, r * 0.9, d.z); o.rotation.set(0, d.rot, Math.PI / 2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-    m.castShadow = true; m.receiveShadow = true;
-    return m;
-  }
-
-  rocks(list, mat, seed = 1) {
-    const geos = [0, 1, 2].map((k) => this.A.geometry('rock' + k, () => {
-      const g = new THREE.IcosahedronGeometry(1, 2);
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const v = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i));
-        const n = 1 + 0.25 * Math.sin(v.x * 3.1 + k * 2) * Math.cos(v.y * 2.7 + k) + 0.15 * Math.sin(v.z * 5.3 + k * 3);
-        v.multiplyScalar(n); v.y *= 0.7; p.setXYZ(i, v.x, v.y, v.z);
-      }
-      g.computeVertexNormals(); return g;
-    }));
-    const group = new THREE.Group();
-    geos.forEach((geo, k) => {
-      const mine = list.filter((_, i) => (i + seed) % 3 === k);
-      if (!mine.length) return;
-      const m = new THREE.InstancedMesh(geo, mat, mine.length);
-      const o = new THREE.Object3D();
-      mine.forEach((r, i) => { o.position.set(r.x, r.y ?? 0, r.z); o.rotation.set(r.rx || 0, r.ry || 0, 0); o.scale.set(r.s, r.s * (r.sy || 1), r.s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-      m.castShadow = true; m.receiveShadow = true; group.add(m);
-    });
-    return group;
-  }
-
-  amphora() {
-    // two merged meshes (clay body + handles, painted band) shared by every pot
-    const clay = this.A.geometry('amphoraClay', () => {
-      const body = new THREE.LatheGeometry([[0.0, 0], [0.12, 0.02], [0.24, 0.25], [0.27, 0.45], [0.2, 0.7], [0.09, 0.82], [0.08, 0.95], [0.12, 1.0]].map(([a, b]) => new THREE.Vector2(a, b)), 18).toNonIndexed();
-      const h1 = new THREE.TorusGeometry(0.11, 0.022, 6, 12, Math.PI); h1.rotateZ(-Math.PI / 2); h1.translate(0.12, 0.8, 0);
-      const h2 = new THREE.TorusGeometry(0.11, 0.022, 6, 12, Math.PI); h2.rotateZ(Math.PI / 2); h2.translate(-0.12, 0.8, 0);
-      return mergeGeometries([body, h1.toNonIndexed(), h2.toNonIndexed()]);
-    });
-    const band = this.A.geometry('amphoraBand', () => new THREE.CylinderGeometry(0.272, 0.27, 0.12, 18, 1, true).translate(0, 0.45, 0));
-    const g = new THREE.Group();
-    const a = new THREE.Mesh(clay, this.M.clay); a.castShadow = true;
-    g.add(a, new THREE.Mesh(band, this.M.clayBlack));
+  /** Doric columns. items: [{x,z,broken,rot}] sized for a shaft radius r and shaft height h */
+  columns(items, mat, r = 0.55, h = 6, y = 0) {
+    const g = new THREE.Group(), sy = (h + 0.9) / 6.9, sx = r / 0.55, by = { colA: [], colB: [], colC: [], colD: [] };
+    items.forEach((it, i) => by[it.broken ? (it.broken < 0.5 ? 'colC' : 'colD') : i % 2 ? 'colA' : 'colB'].push({ x: it.x, y, z: it.z, sx, sy, ry: it.rot ?? (i * 1.57) }));
+    for (const k in by) g.add(this.scatter(k, by[k], { cell: 40 }));
     return g;
   }
+  fallenDrums(list, r = 0.55) { return this.scatter('drumA', list.map((d) => ({ x: d.x, y: r * 0.9, z: d.z, ry: d.rot, rz: Math.PI / 2 }))); }
 
-  chest() {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(this.A.geometry('chestBody', () => new THREE.BoxGeometry(1.1, 0.6, 0.7).translate(0, 0.3, 0)), this.M.wood);
-    const lid = new THREE.Group(); lid.position.set(0, 0.6, -0.35);
-    const lidM = new THREE.Mesh(this.A.geometry('chestLid', () => new THREE.CylinderGeometry(0.35, 0.35, 1.1, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, 0, 0.35)), this.M.wood);
-    lid.add(lidM);
-    const trim = new THREE.Mesh(this.A.geometry('chestTrim', () => new THREE.BoxGeometry(1.14, 0.08, 0.74).translate(0, 0.58, 0)), this.M.bronze);
-    const lock = new THREE.Mesh(this.A.geometry('chestLock', () => new THREE.BoxGeometry(0.16, 0.2, 0.06)), this.M.gold); lock.position.set(0, 0.55, 0.37);
-    body.castShadow = lidM.castShadow = true;
-    g.add(body, lid, trim, lock);
-    g.userData.lid = lid;
+  amphora() { return this.piece('amphora'); }
+  chest() { const g = this.piece('chest'), lid = this.piece('chestLid'); lid.position.set(0, 0.6, -0.35); g.add(lid); g.userData.lid = lid; return g; }
+  brazier() { return this.piece('brazier'); }
+  stele() {
+    const g = this.piece('stele');
+    g.children.forEach((m) => { if (m.userData.slot === 'glyph') { m.material = m.material.clone(); g.userData.glyphs = m; } });
     return g;
   }
-
-  brazier() {
-    const g = new THREE.Group();
-    const bowl = new THREE.Mesh(this.A.geometry('brazierBowl', () => new THREE.LatheGeometry([[0, 0], [0.3, 0.02], [0.5, 0.25], [0.55, 0.32], [0.5, 0.32], [0.0, 0.12]].map(([a, b]) => new THREE.Vector2(a, b)), 20)), this.M.bronze);
-    bowl.position.y = 1.0;
-    const leg = this.A.geometry('brazierLeg', () => new THREE.CylinderGeometry(0.03, 0.04, 1.1, 6));
-    for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(leg, this.M.bronzeDark); const a = (i / 3) * Math.PI * 2; l.position.set(Math.cos(a) * 0.25, 0.5, Math.sin(a) * 0.25); l.rotation.set(Math.sin(a) * 0.25, 0, -Math.cos(a) * 0.25); g.add(l); }
-    const coals = new THREE.Mesh(this.A.geometry('coals', () => new THREE.SphereGeometry(0.42, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.3, 1)), new THREE.MeshBasicMaterial({ color: 0xff7a20 }));
-    coals.position.y = 1.2;
-    bowl.castShadow = true;
-    g.add(bowl, coals);
-    return g;
-  }
-
-  stele(mat) {
-    const g = new THREE.Group();
-    const slab = new THREE.Mesh(this.A.geometry('stele', () => new THREE.BoxGeometry(0.9, 2.2, 0.3).translate(0, 1.1, 0)), mat);
-    const top = new THREE.Mesh(this.A.geometry('steleTop', () => { const s = new THREE.Shape(); s.moveTo(-0.55, 0); s.lineTo(0.55, 0); s.lineTo(0, 0.4); s.lineTo(-0.55, 0); const e = new THREE.ExtrudeGeometry(s, { depth: 0.34, bevelEnabled: false }); e.translate(0, 2.2, -0.17); return e; }), mat);
-    const glyphs = new THREE.Mesh(this.A.geometry('glyphs', () => new THREE.PlaneGeometry(0.6, 1.2)), new THREE.MeshBasicMaterial({ color: 0xffc860, transparent: true, opacity: 0.0 }));
-    glyphs.position.set(0, 1.25, 0.16);
-    slab.castShadow = true; top.castShadow = true;
-    g.add(slab, top, glyphs);
-    g.userData.glyphs = glyphs;
-    return g;
-  }
-
-  ship(sailMat) {
-    const g = new THREE.Group();
-    const hull = new THREE.Mesh(this.A.geometry('hull', () => {
-      const pts = [];
-      for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector2(Math.sin(t * Math.PI) * 1.8 + 0.05, (t - 0.5) * 14)); }
-      const g2 = new THREE.LatheGeometry(pts, 16, Math.PI * 0.5, Math.PI);
-      g2.rotateX(Math.PI / 2); g2.scale(1, 0.8, 1); return g2;
-    }), this.M.wood);
-    hull.material = this.M.wood; hull.castShadow = true;
-    hull.rotation.z = Math.PI;
-    const mast = new THREE.Mesh(this.A.geometry('mast', () => new THREE.CylinderGeometry(0.1, 0.14, 9, 8).translate(0, 4.5, 0)), this.M.wood);
-    mast.position.y = 0.5; mast.rotation.z = 0.15;
-    const sail = new THREE.Mesh(this.A.geometry('sail', () => { const p = new THREE.PlaneGeometry(5.5, 4.2, 8, 6); const a = p.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i); a.setZ(i, Math.cos(x / 2.75 * 1.4) * 0.6 + Math.sin(y * 1.3 + x) * 0.12 - (Math.abs(x) > 2 && y < -0.5 ? 0.6 : 0)); } p.computeVertexNormals(); return p; }), sailMat);
-    sail.position.set(0.6, 6, 0.3); sail.rotation.set(0, Math.PI / 2, 0.15); sail.castShadow = true;
-    const ram = new THREE.Mesh(this.A.geometry('ram', () => new THREE.ConeGeometry(0.35, 1.6, 8).rotateX(Math.PI / 2)), this.M.bronze);
-    ram.position.set(0, -0.6, 7.6);
-    // oars
-    const oars = this.A.geometry('oars', () => {
-      const parts = [];
-      for (let i = 0; i < 7; i++) for (const s of [-1, 1]) { const o = new THREE.CylinderGeometry(0.03, 0.03, 4, 5); o.rotateZ(s * 1.1); o.translate(s * 2.2, -0.2, -4 + i * 1.3); parts.push(o.toNonIndexed()); }
-      return mergeGeometries(parts);
-    });
-    g.add(new THREE.Mesh(oars, this.M.wood));
-    g.add(hull, mast, sail, ram);
-    return g;
-  }
-
+  ship() { return this.piece('ship'); }
   tholos(mat) {
-    const g = new THREE.Group();
-    const base = new THREE.Mesh(this.A.geometry('tholosBase', () => new THREE.CylinderGeometry(4.2, 4.5, 0.5, 40).translate(0, 0.25, 0)), mat);
-    const step = new THREE.Mesh(this.A.geometry('tholosStep', () => new THREE.CylinderGeometry(3.8, 4.0, 0.3, 40).translate(0, 0.65, 0)), mat);
-    base.receiveShadow = step.receiveShadow = true;
-    const ring = [];
-    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; ring.push({ x: Math.cos(a) * 3.4, z: Math.sin(a) * 3.4, broken: i === 3 ? 0.45 : i === 7 ? 0.7 : 0 }); }
-    const cols = this.columns(ring, mat, 0.3, 4.2); cols.position.y = 0.8;
-    const roof = new THREE.Mesh(this.A.geometry('tholosRoof', () => { const r = new THREE.TorusGeometry(3.4, 0.3, 8, 40, Math.PI * 1.35); r.rotateX(Math.PI / 2); return r; }), mat);
-    roof.position.y = 0.8 + 4.2 + 0.85; roof.castShadow = true;
-    g.add(base, step, cols, roof);
+    const g = this.piece('tholos'), ring = [];
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + 0.31; ring.push({ x: Math.sin(a) * 3.35, z: Math.cos(a) * 3.35, broken: 0, rot: a }); }
+    g.add(this.columns(ring, mat, 0.27, 3.93, 0.8));
+    return g;
+  }
+  olive(scale = 1) { const g = this.piece('trunk', this.A.tree); g.add(this.piece('limbs', this.A.tree), this.piece('leaves', this.A.tree)); g.scale.setScalar(scale); return g; }
+
+  /** wind-blown grass tufts: curved blades merged into one tuft, instanced in chunks */
+  grass(items) {
+    const geo = this.A.geometry('tuft', () => {
+      const P = [], Nn = [], C = [], I = []; let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+      for (let b = 0; b < 16; b++) {
+        const a = r() * 6.28, d = r() * 0.16, h = 0.28 + r() * 0.34, lean = 0.08 + r() * 0.26, w = 0.011 + r() * 0.009, o = P.length / 3, dx = Math.cos(a), dz = Math.sin(a), yl = r();
+        for (let k = 0; k < 4; k++) { const t = k / 3, ww = w * (1 - t * t), x = dx * (d + lean * t * t), z = dz * (d + lean * t * t), c = 0.35 + t * 0.75; for (const q of [-1, 1]) { P.push(x - dz * ww * q, h * t, z + dx * ww * q); Nn.push(dx * 0.3, 0.9, dz * 0.3); C.push(c * (0.42 + yl * 0.2), c * (0.36 + yl * 0.05), c * 0.16); } if (k < 3) I.push(o + k * 2, o + k * 2 + 1, o + k * 2 + 2, o + k * 2 + 1, o + k * 2 + 3, o + k * 2 + 2); }
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); return g;
+    });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
+    mat.onBeforeCompile = (s) => { s.uniforms.uWind = WIND; s.vertexShader = 'uniform float uWind;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 ip = instanceMatrix[3].xyz; float gs = sin(uWind * 1.9 + ip.x * 0.6 + ip.z * 0.45) + 0.4 * sin(uWind * 5.0 + ip.x * 3.0); transformed.x += gs * 0.11 * position.y; transformed.z += gs * 0.05 * position.y;`); };
+    const g = new THREE.Group(), cells = new Map();
+    for (const it of items) { const k = Math.floor(it.z / 24); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(it); }
+    for (const list of cells.values()) { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((it, i) => { O.position.set(it.x, it.y, it.z); O.rotation.set(0, it.ry, 0); O.scale.setScalar(it.s); O.updateMatrix(); m.setMatrixAt(i, O.matrix); }); m.receiveShadow = true; m.computeBoundingSphere(); g.add(m); }
     return g;
   }
 
   laurel(glow = true) {
     const g = new THREE.Group();
-    const leaf = this.A.geometry('leaf', () => new THREE.SphereGeometry(0.06, 8, 6).scale(0.45, 1, 0.18));
-    const n = 22;
-    const m = new THREE.InstancedMesh(leaf, this.M.gold, n);
-    const o = new THREE.Object3D();
+    const leaf = this.A.geometry('leaf', () => { const s = new THREE.SphereGeometry(0.06, 12, 8); s.scale(0.45, 1.25, 0.14); const p = s.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + p.getY(i) ** 2 * 2.4); s.computeVertexNormals(); return s; });
+    const n = 44, m = new THREE.InstancedMesh(leaf, this.M.gold, n);
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 1.8 + 0.6, r = 0.32;
-      o.position.set(Math.cos(a) * r, Math.sin(a) * r, (i % 2 ? 0.03 : -0.03));
-      o.rotation.set(0, 0, a + (i % 2 ? 0.6 : -0.6));
-      o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+      const a = (i / n) * Math.PI * 1.8 + 0.6, side = i % 2 ? 1 : -1, r = 0.32 + side * 0.028;
+      O.position.set(Math.cos(a) * r, Math.sin(a) * r, side * 0.022); O.rotation.set(0, 0, a + side * 0.55); O.scale.setScalar(1); O.updateMatrix(); m.setMatrixAt(i, O.matrix);
     }
-    g.add(m);
+    g.add(m, new THREE.Mesh(this.A.geometry('laurelRing', () => new THREE.TorusGeometry(0.32, 0.013, 8, 48, Math.PI * 1.8).rotateZ(0.6)), this.M.gold));
     if (glow) { const l = new THREE.PointLight(0xffc860, 2.5, 5, 2); g.add(l); }
     return g;
   }

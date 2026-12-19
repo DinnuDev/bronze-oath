@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Weapon trail ribbons, shockwave rings, ground telegraph decals, fire pillars and flashes.
 
 export class WeaponTrail {
-  constructor(scene, color = 0xffe0a0, segments = 14) {
+  constructor(scene, color = 0xffe0a0, segments = 40) {
     this.n = segments;
     this.base = []; this.tip = [];
     for (let i = 0; i < segments; i++) { this.base.push(new THREE.Vector3()); this.tip.push(new THREE.Vector3()); }
@@ -19,7 +19,7 @@ export class WeaponTrail {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uColor: { value: new THREE.Color(color) }, uFade: { value: 0 } },
       vertexShader: 'attribute float aA; varying float vA; void main(){ vA=aA; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: 'uniform vec3 uColor; uniform float uFade; varying float vA; void main(){ gl_FragColor=vec4(uColor*1.6, vA*uFade*0.85);} ',
+      fragmentShader: 'uniform vec3 uColor; uniform float uFade; varying float vA; void main(){ gl_FragColor=vec4(uColor*1.6, vA*uFade*0.42);} ',
     });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 11;
     scene.add(this.mesh);
@@ -36,11 +36,18 @@ export class WeaponTrail {
     if (!this.mesh.visible) return;
     if (active) {
       baseObj.getWorldPosition(this.tmpB); tipObj.getWorldPosition(this.tmpT);
-      // shift history
-      const lb = this.base.pop(), lt = this.tip.pop();
-      lb.copy(this.tmpB); lt.copy(this.tmpT);
-      this.base.unshift(lb); this.tip.unshift(lt);
-      if (this.count === 0) for (let i = 1; i < this.n; i++) { this.base[i].copy(lb); this.tip[i].copy(lt); }
+      // a sword tip covers metres per frame: fill in a spline so the ribbon is a clean arc, not a polygon
+      if (this.count === 0) for (let i = 0; i < this.n; i++) { this.base[i].copy(this.tmpB); this.tip[i].copy(this.tmpT); }
+      const SUB = 5;
+      (this.hb ||= [0, 1, 2].map(() => new THREE.Vector3())); (this.ht ||= [0, 1, 2].map(() => new THREE.Vector3()));
+      if (this.count === 0) for (const h of [...this.hb]) h.copy(this.tmpB), this.ht.forEach((q) => q.copy(this.tmpT));
+      const cr = (out, p0, p1, p2, p3, t) => { const t2 = t * t, t3 = t2 * t; for (const c of ['x', 'y', 'z']) out[c] = 0.5 * (2 * p1[c] + (p2[c] - p0[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * t3); };
+      for (let k = 1; k <= SUB; k++) {
+        const lb = this.base.pop(), lt = this.tip.pop(), t = k / SUB;
+        cr(lb, this.hb[1], this.hb[2], this.tmpB, this.tmpB, t); cr(lt, this.ht[1], this.ht[2], this.tmpT, this.tmpT, t);
+        this.base.unshift(lb); this.tip.unshift(lt);
+      }
+      for (const [h, n] of [[this.hb, this.tmpB], [this.ht, this.tmpT]]) { const o = h.shift(); o.copy(n); h.push(o); }
       this.count++;
     }
     const pos = this.mesh.geometry.attributes.position.array, a = this.mesh.geometry.attributes.aA.array;

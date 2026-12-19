@@ -134,14 +134,16 @@ export class GameHUD {
     let m = this.markers.get(e);
     if (!m) {
       const el = document.createElement('div'); el.className = 'marker';
-      el.innerHTML = '<div class="mhp"><i></i></div><div class="mfin">✦</div><div class="mtel">!</div>';
+      el.innerHTML = '<div class="mhp"><i></i></div><div class="mfin">✦</div><div class="mtel">!</div><div class="mlock"></div>';
       this.world.appendChild(el);
       m = { el, fill: el.querySelector('.mhp i'), shownT: 0, tel: 0 };
       this.markers.set(e, m);
     }
     if (kind === 'finish') m.el.classList.add('finish');
+    if (kind === 'lock') { m.lock = true; m.el.classList.add('lock'); }
     return m;
   }
+  unlock(e) { const m = this.markers.get(e); if (m) { m.lock = false; m.el.classList.remove('lock'); } }
   telegraph(e, kind) {
     const m = this.marker(e, 'tel');
     m.tel = kind === 'heavy' ? 0.9 : 0.6;
@@ -190,7 +192,7 @@ export class GameHUD {
       if (!e.alive || e.removed) { this.removeMarker(e); continue; }
       v.copy(e.pos); v.y += (e.height || 1.8) * (e.obj.scale.y || 1) + 0.45;
       this.project(v, o);
-      const show = o.vis && (m.shownT > 0 || e.finishable || m.tel > 0);
+      const show = o.vis && (m.shownT > 0 || e.finishable || m.tel > 0 || m.lock);
       m.el.style.display = show ? '' : 'none';
       if (!show) continue;
       m.el.style.transform = `translate(${o.x}px, ${o.y}px)`;

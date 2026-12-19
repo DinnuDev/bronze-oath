@@ -5,20 +5,23 @@ import * as THREE from 'three';
 
 const VERT = `
 attribute float aSize; attribute float aAlpha; attribute vec3 aColor;
-varying float vAlpha; varying vec3 vColor; uniform float uScale;
+varying float vAlpha; varying vec3 vColor; varying float vSize; uniform float uScale;
 void main(){
-  vAlpha = aAlpha; vColor = aColor;
+  vAlpha = aAlpha; vColor = aColor; vSize = aSize;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_PointSize = aSize * uScale / max(-mv.z, 0.1);
   gl_Position = projectionMatrix * mv;
 }`;
 const FRAG = `
-varying float vAlpha; varying vec3 vColor;
+varying float vAlpha; varying vec3 vColor; varying float vSize; uniform float uSoft;
 void main(){
   vec2 d = gl_PointCoord - 0.5; float r = length(d);
   if (r > 0.5) discard;
-  float a = smoothstep(0.5, 0.0, r) * vAlpha;
+  // large puffs (dust, smoke) are soft and see-through, small chips stay solid
+  float a = mix(smoothstep(0.5, 0.0, r), smoothstep(0.5, 0.05, r) * 0.34, uSoft * smoothstep(0.1, 0.5, vSize)) * vAlpha;
   gl_FragColor = vec4(vColor, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 class System {
@@ -37,7 +40,7 @@ class System {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { uScale: { value: 400 } },
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { uScale: { value: 400 }, uSoft: { value: additive ? 0 : 1 } },
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
@@ -73,7 +76,7 @@ class System {
 
 const COLORS = {
   spark: [1.0, 0.75, 0.35], gold: [1.0, 0.82, 0.3], ember: [1.0, 0.45, 0.12], fire: [1.0, 0.38, 0.08],
-  ichor: [0.55, 0.05, 0.03], bone: [0.92, 0.88, 0.75], dust: [0.62, 0.52, 0.4], smoke: [0.12, 0.1, 0.1],
+  ichor: [0.55, 0.05, 0.03], bone: [0.6, 0.53, 0.4], dust: [0.34, 0.25, 0.17], smoke: [0.05, 0.042, 0.04],
   heal: [0.4, 1.0, 0.5], wrath: [1.0, 0.3, 0.1], ghost: [0.45, 1.0, 0.7], spirit: [0.7, 0.9, 1.0], clay: [0.7, 0.36, 0.2],
 };
 

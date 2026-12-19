@@ -235,7 +235,8 @@ export class UI {
     this.screen('credits', `<div class="panel narrow"><header><h2>Credits</h2><button class="btn ghost small" data-act="back">Back</button></header>
       <div class="credits">
         <p class="lead">Bronze Oath is an original action game inspired by classic mobile hack-and-slash adventures set in Greek myth.</p>
-        <h4>Design, code, models, animation, music &amp; sound</h4><p>Built for this project — every model, texture, animation, sound effect and piece of music is generated procedurally at runtime.</p>
+        <h4>Design, code, models, animation, music &amp; sound</h4><p>Armour, creatures, weapons and architecture modelled in Blender for this project. Music and sound effects are synthesised at runtime.</p>
+        <h4>CC0 base assets</h4><p>Human base mesh: MakeHuman. Motion library: Quaternius. Rock scans and surface textures: Poly Haven.</p>
         <h4>Technology</h4><p>Three.js (MIT licence) · Web Audio API · Vite</p>
         <h4>Typefaces</h4><p>Cinzel by Natanael Gama and Cormorant Garamond by Christian Thalmann, both under the SIL Open Font License.</p>
       </div></div>`);

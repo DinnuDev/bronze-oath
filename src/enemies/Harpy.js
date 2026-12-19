@@ -23,7 +23,7 @@ export class Harpy extends Enemy {
     switch (this.state) {
       case 'idle':
         targetY(ALT + Math.sin(g.time * 2 + this.orbitA) * 0.3);
-        this.vel.multiplyScalar(0.9);
+        this.brake(dt, 0.9);
         if (playerOk && (d < def.detect * 0.6 || (d < def.detect && this.encounter?.active))) { this.setState('circle'); g.audio.play('screech', { at: this.pos, vol: 0.5 }); }
         break;
       case 'alert': this.setState('circle'); break;
@@ -46,7 +46,7 @@ export class Harpy extends Enemy {
         break;
       }
       case 'windup':
-        this.vel.multiplyScalar(0.9);
+        this.brake(dt, 0.9);
         this.turnTo(this.angleToPlayer(), dt, 8);
         targetY(ALT + 0.6);
         this.flapBoost = 1;
@@ -76,21 +76,21 @@ export class Harpy extends Enemy {
       case 'recover':
         // grounded and vulnerable
         this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 8);
-        this.vel.multiplyScalar(0.85);
+        this.brake(dt, 0.85);
         if (this.stateT > def.recover) { this.setState('ascend'); this.cool = def.cooldown[0] + Math.random() * (def.cooldown[1] - def.cooldown[0]); }
         break;
       case 'ascend':
         targetY(ALT);
-        this.vel.multiplyScalar(0.92);
+        this.brake(dt, 0.92);
         if (this.pos.y > ALT - 0.4) this.setState('circle');
         break;
       case 'hurt':
-        this.vel.multiplyScalar(0.85);
+        this.brake(dt, 0.85);
         if (this.stateT > 0.4) this.setState(this.pos.y < 1.5 ? 'recover' : 'circle');
         break;
       case 'stagger':
         this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 6);
-        this.vel.multiplyScalar(0.85);
+        this.brake(dt, 0.85);
         if (this.stateT > 1.9 && !this.executing) { this.finishable = false; this.poise = def.poise; this.setState('ascend'); g.hud.removeMarker(this); }
         break;
       case 'executed': this.vel.set(0, 0, 0); this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 8); break;
@@ -108,9 +108,14 @@ export class Harpy extends Enemy {
     const amp = this.state === 'dive' ? 0 : grounded ? 0.2 : 0.75;
     const base = this.state === 'dive' ? -0.9 : grounded ? -0.6 : 0.1;
     const f = Math.sin(t * speed + this.orbitA) * amp + base;
+    const lag = Math.sin(t * speed + this.orbitA - 0.9) * amp, tip = Math.sin(t * speed + this.orbitA - 1.7) * amp;
+    const fold = this.state === 'dive' ? 0.75 : grounded ? 0.9 : 0;
     const [L, R] = this.model.wings;
-    L.rotation.set(0, -0.3, f); R.rotation.set(0, 0.3, -f);
+    // shoulder leads, elbow and hand trail: reads as a real wing beat
+    L[0].rotation.set(0, 0.25 + fold * 0.5, f); R[0].rotation.set(0, -0.25 - fold * 0.5, -f);
+    L[1].rotation.set(0, -fold * 1.5, lag * 0.55); R[1].rotation.set(0, fold * 1.5, -lag * 0.55);
+    L[2].rotation.set(0, fold * 1.2, tip * 0.6); R[2].rotation.set(0, -fold * 1.2, -tip * 0.6);
     // pitch body into dives
-    this.model.sk.root.rotation.x = this.state === 'dive' ? 0.9 : this.state === 'windup' ? -0.3 : 0.15;
+    this.model.sk.root.rotation.x = this.state === 'dive' ? 0.9 : this.state === 'windup' ? -0.3 : grounded ? 0 : 0.35;
   }
 }

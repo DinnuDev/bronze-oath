@@ -17,6 +17,7 @@ export class TouchControls {
         <button class="tb jump" data-a="jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M24 36 L24 12 M14 22 L24 12 L34 22" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round"/></svg></button>
         <button class="tb special" data-a="special" aria-label="Wrath special"><svg viewBox="0 0 48 48"><path d="M24 4 L28 18 L42 18 L31 27 L35 42 L24 33 L13 42 L17 27 L6 18 L20 18 Z" fill="currentColor"/></svg></button>
         <button class="tb weapon" data-a="weaponNext" aria-label="Switch weapon"><span>⇄</span></button>
+        <button class="tb lock" data-a="lock" aria-label="Lock on"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="11" stroke="currentColor" stroke-width="3.5" fill="none"/><path d="M24 5v9M24 34v9M5 24h9M34 24h9" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></button>
         <button class="tb interact hidden" data-a="interact" aria-label="Interact"><span>✋</span></button>
       </div>`;
     root.appendChild(el);

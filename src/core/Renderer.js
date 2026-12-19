@@ -10,8 +10,8 @@ import { PRESETS } from '../config/graphicsConfig.js';
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uSat: { value: 1.08 }, uContrast: { value: 1.06 },
-    uTint: { value: new THREE.Color(1.03, 1.0, 0.95) },
+    uSat: { value: 1.04 }, uContrast: { value: 1.06 },
+    uTint: { value: new THREE.Color(1.01, 1.0, 0.985) },
     uVignette: { value: 0.9 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 0.1, 0.05) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
@@ -50,9 +50,9 @@ export class Renderer {
     r.shadowMap.type = THREE.PCFShadowMap;
     this.scale = 1;
     this.flash = 0;
-    this.composer = new EffectComposer(r);
+    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.preset.msaa || 0 }));
     this.renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 1.15);
     this.grade = new ShaderPass(GradeShader);
     this.output = new OutputPass();
     this.composer.addPass(this.renderPass);
