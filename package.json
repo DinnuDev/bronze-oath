@@ -1,6 +1,6 @@
 {
   "name": "bronze-oath",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "BRONZE OATH - an original 3D hack-and-slash action game for the browser (Three.js, PWA).",
   "type": "module",
   "private": true,

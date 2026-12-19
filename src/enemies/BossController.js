@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Emitter } from '../world/LightPool.js';
 import { Enemy } from './Enemy.js';
 import { ENEMIES } from '../config/gameConfig.js';
 import { buildCyclops } from '../characters/Models.js';
@@ -20,22 +21,22 @@ export class Boss extends Enemy {
     this.def = ENEMIES.cyclops;
     const m = buildCyclops();
     this.model = m;
-    this.anim = new Animator(m.sk, enemyClips());
+    this.anim = new Animator(m.sk, enemyClips('cyclops'));
     this.anim.overlay = null;
     this.obj.add(m.sk.root);
     this.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.radius = 1.4;
     this.height = 5;
-    this.glowMats = [];
-    m.weapon.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff3300); o.material.emissiveIntensity = 0; this.glowMats.push(o.material); } });
-    this.iris = m.iris;
+    const w = m.weapon.userData.material; w.emissiveMap = null; w.emissive.set(0xff3300); w.emissiveIntensity = 0; this.glowMats = [w];
+    this.iris = { material: { color: m.mesh.material.emissive } };
     // boulder projectile
-    const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75, 1), game.assets.mat.stone);
+    const src = game.assets.rocks.rockC[0], rg = src.geometry.clone(); rg.computeBoundingSphere(); { const c = rg.boundingSphere; rg.translate(-c.center.x, -c.center.y, -c.center.z); rg.scale(0.95 / c.radius, 0.95 / c.radius, 0.95 / c.radius); }
+    const rock = new THREE.Mesh(rg, game.assets.mat.rockC);
     rock.castShadow = true; rock.visible = false;
     game.scene.add(rock);
     this.rock = rock;
-    this.eyeLight = new THREE.PointLight(0xff6020, 0, 8, 2);
-    m.sk.bones.head.add(this.eyeLight); this.eyeLight.position.set(0, 0.12, 0.3);
+    this.eyeLight = new Emitter(0xff6020, 0, 9, 2);
+    m.sk.bones.head.add(this.eyeLight); this.eyeLight.position.set(m.eye[0], m.eye[1], m.eye[2] + 0.4);
   }
 
   spawn(pos, opts = {}) {
@@ -55,7 +56,7 @@ export class Boss extends Enemy {
     return this;
   }
 
-  wake() { this.setState('intro'); this.anim.play('roar', 0.3, { restart: true, speed: 0.8 }); this.game.audio.play('roar', { at: this.pos, vol: 1.2 }); this.eyeLight.intensity = 4; }
+  wake() { this.setState('intro'); this.anim.play('roar', 0.5, { restart: true, speed: 1.0 }); this.game.audio.play('roar', { at: this.pos, vol: 1.2 }); this.eyeLight.intensity = 1.4; }
 
   think(dt) {
     const g = this.game, pl = this.player, d = this.distToPlayer(), toP = this.angleToPlayer();
@@ -86,18 +87,18 @@ export class Boss extends Enemy {
         if (this.stateT > 1.6) { this.setState('engage'); this.cool = 0.4; }
         break;
       case 'engage': {
-        if (!pl.alive) { this.vel.multiplyScalar(0.8); break; }
+        if (!pl.alive) { this.brake(dt, 0.8); break; }
         this.turnTo(toP, dt, 2.2 * sm);
         const sp = this.def.speed * sm;
-        if (d > 4.2) this.steer(toP, sp); else { this.vel.x *= 0.85; this.vel.z *= 0.85; }
+        if (d > 4.2) this.steer(toP, sp); else { this.brake(dt, 0.85); }
         if (this.cool <= 0) this.chooseAttack(d);
         break;
       }
       // ---- sweep ----
       case 'sweepWind':
-        this.vel.multiplyScalar(0.8); this.turnTo(toP, dt, 2.5 * sm);
+        this.brake(dt, 0.8); this.turnTo(toP, dt, 2.5 * sm);
         this.setGlow(1 + Math.sin(this.stateT * 25) * 0.7);
-        if (at(0.85)) { this.setState('sweep'); this.anim.play('sweep', 0.05, { restart: true, speed: sm }); this.struck = false; g.audio.play('swing', { at: this.pos, heavy: true, pitch: 0.6 }); }
+        if (at(0.85)) { this.setState('sweep'); this.struck = false; g.audio.play('swing', { at: this.pos, heavy: true, pitch: 0.6 }); }
         break;
       case 'sweep':
         this.setGlow(0);
@@ -114,13 +115,13 @@ export class Boss extends Enemy {
         break;
       // ---- smash ----
       case 'smashWind': {
-        this.vel.multiplyScalar(0.8);
+        this.brake(dt, 0.8);
         const u = this.stateT * sm / 0.9;
         if (u < 0.55) this.turnTo(toP, dt, 3 * sm);
         this.impact = tmp.set(this.pos.x + Math.sin(this.facing) * 4.3, 0, this.pos.z + Math.cos(this.facing) * 4.3).clone();
         if (this.decal) this.decal.m.position.set(this.impact.x, 0.06, this.impact.z);
         this.setGlow(1.4 + Math.sin(this.stateT * 30));
-        if (at(0.9)) { this.setState('smash'); this.anim.play('slam', 0.04, { restart: true, speed: sm * 0.9 }); this.struck = false; }
+        if (at(0.9)) { this.setState('smash'); this.struck = false; }
         break;
       }
       case 'smash':
@@ -139,7 +140,7 @@ export class Boss extends Enemy {
         break;
       // ---- stomp ----
       case 'stompWind':
-        this.vel.multiplyScalar(0.7);
+        this.brake(dt, 0.7);
         if (at(0.6)) { this.setState('stomp'); this.anim.play('stomp', 0.04, { restart: true, speed: sm }); this.struck = false; }
         break;
       case 'stomp':
@@ -153,11 +154,11 @@ export class Boss extends Enemy {
         break;
       // ---- throw ----
       case 'throwWind':
-        this.vel.multiplyScalar(0.8); this.turnTo(toP, dt, 3);
+        this.brake(dt, 0.8); this.turnTo(toP, dt, 3);
         this.rock.visible = true;
         this.model.sk.bones.handR.getWorldPosition(this.rock.position);
         if (at(0.8)) {
-          this.setState('throw'); this.anim.play('throw', 0.04, { restart: true });
+          this.setState('throw');
           const lead = 0.5;
           const target = new THREE.Vector3(pl.pos.x + pl.vel.x * lead, 0, pl.pos.z + pl.vel.z * lead);
           const from = this.rock.position.clone();
@@ -170,7 +171,7 @@ export class Boss extends Enemy {
         break;
       // ---- charge ----
       case 'chargeWind':
-        this.vel.multiplyScalar(0.7); this.turnTo(toP, dt, 4);
+        this.brake(dt, 0.7); this.turnTo(toP, dt, 4);
         if (Math.random() < 0.4) g.particles.burst('dust', this.pos, 2, { speed: 3 });
         if (at(0.85)) { this.setState('charge'); this.struck = false; this.chargeDir = this.facing; }
         break;
@@ -196,15 +197,15 @@ export class Boss extends Enemy {
         break;
       }
       case 'stunned':
-        this.vel.multiplyScalar(0.8);
+        this.brake(dt, 0.8);
         if (this.stateT > 2.6) { this.setState('engage'); this.cool = 0.5; }
         break;
       case 'recover':
-        this.vel.multiplyScalar(0.8);
+        this.brake(dt, 0.8);
         if (this.stateT > this.recoverT) { this.setState('engage'); this.cool = [0, 1.3, 0.9, 0.55][this.phase] * (0.8 + Math.random() * 0.4); }
         break;
       case 'stagger':
-        this.vel.multiplyScalar(0.85);
+        this.brake(dt, 0.85);
         if (this.stateT > 2.6) { this.poise = this.def.poise; this.setState('engage'); }
         break;
       case 'defeat':
@@ -220,7 +221,7 @@ export class Boss extends Enemy {
     this.phase = p;
     this.speedMul = p === 2 ? 1.12 : 1.3;
     this.setState('phase'); this.phaseBlast = false;
-    this.anim.play('roar', 0.2, { restart: true });
+    this.anim.play('roar', 0.2, { restart: true, speed: 1.3 });
     g.audio.play('roar', { at: this.pos, vol: 1.3, pitch: p === 3 ? 0.85 : 1 });
     this.iris.material.color.set(p === 3 ? 0xff2010 : 0xff6a20);
     this.eyeLight.color.set(p === 3 ? 0xff2010 : 0xff6a20);
@@ -233,11 +234,11 @@ export class Boss extends Enemy {
     const sm = this.speedMul;
     if (d < 3.8 && r < 0.35) { this.setState('stompWind'); this.anim.play('stompWind', 0.15, { restart: true, speed: sm }); this.game.hud.telegraph(this, 'heavy'); return; }
     if (d < 6.5) {
-      if (r < 0.6) { this.setState('sweepWind'); this.anim.play('sweepWind', 0.15, { restart: true, speed: sm }); this.game.hud.telegraph(this, 'normal'); this.game.audio.play('grunt', { at: this.pos, low: true }); }
+      if (r < 0.6) { this.setState('sweepWind'); this.anim.play('hvyA', 0.2, { restart: true, speed: sm, warp: [[0, 0], [0.85, 0.35], [1.01, 0.47], [1.35, 0.73]] }); this.game.hud.telegraph(this, 'normal'); this.game.audio.play('grunt', { at: this.pos, low: true }); }
       else this.startSmash();
       return;
     }
-    if (p >= 2 && r < 0.45) { this.setState('throwWind'); this.anim.play('throwWind', 0.15, { restart: true, speed: sm }); return; }
+    if (p >= 2 && r < 0.45) { this.setState('throwWind'); this.anim.play('throw', 0.2, { restart: true, speed: sm, warp: [[0, 0], [0.8, 0.3], [0.92, 0.4], [1.8, 1.33]] }); return; }
     if (p >= 2 && r < 0.8) { this.setState('chargeWind'); this.anim.play('roar', 0.15, { restart: true, speed: 1.4 }); this.game.audio.play('roar', { at: this.pos, vol: 0.7, pitch: 1.2 }); this.game.hud.telegraph(this, 'heavy'); return; }
     if (d < 10) this.startSmash();
     else this.cool = 0.3; // keep closing distance
@@ -245,14 +246,14 @@ export class Boss extends Enemy {
 
   startSmash() {
     this.setState('smashWind');
-    this.anim.play('slamWind', 0.15, { restart: true, speed: this.speedMul });
+    this.anim.play('chop', 0.2, { restart: true, speed: this.speedMul, warp: [[0, 0], [0.9, 0.37], [1.08, 0.5], [2.1, 1.4]] });
     const c = new THREE.Vector3(this.pos.x + Math.sin(this.facing) * 4.3, 0, this.pos.z + Math.cos(this.facing) * 4.3);
     this.decal = this.game.fx.telegraph(c, 2.6, 0.9 / this.speedMul + 0.15);
     this.game.hud.telegraph(this, 'heavy');
     this.game.audio.play('grunt', { at: this.pos, low: true, vol: 0.9 });
   }
 
-  recover(t) { this.setState('recover'); this.recoverT = t; this.anim.play('recover', 0.2, { restart: true, speed: 0.6 }); this.setGlow(0); }
+  recover(t) { this.setState('recover'); this.recoverT = t; this.setGlow(0); }
 
   updateProjectile(dt) {
     const pr = this.projectile; if (!pr) return;
@@ -284,7 +285,9 @@ export class Boss extends Enemy {
   takeHit(h) {
     if (!this.alive || ['dormant', 'intro', 'defeat'].includes(this.state)) return 'immune';
     const mult = this.state === 'stunned' || this.state === 'stagger' ? 1.5 : 1;
-    this.damage(h.dmg * mult, h.dir);
+    // every phase gets its moment: damage cannot skip past a phase he has not entered yet
+    const floor = this.phase < 2 ? 0.55 : this.phase < 3 ? 0.25 : 0;
+    this.damage(Math.max(1, Math.min(h.dmg * mult, this.hp - this.maxHp * floor)), h.dir);
     if (!this.alive) return 'killed';
     if (h.burn) this.burnT = 3;
     this.knock.addScaledVector(h.dir, h.knock * 0.05);
@@ -322,18 +325,13 @@ export class Boss extends Enemy {
   }
 
   animate(dt) {
-    const a = this.anim, S = this.state, hs = Math.hypot(this.vel.x, this.vel.z);
+    const a = this.anim, S = this.state, hs = Math.hypot(this.vel.x, this.vel.z), p = a.params;
     if (S === 'engage' || S === 'charge') {
-      if (hs > 0.3) { a.play('loco', 0.25); a.params.speed = S === 'charge' ? 9 : hs * 1.6; a.params.fwd = 1; a.params.side = 0; a.params.phase += dt * hs / 4.2 * Math.PI * 2; }
-      else a.play('idle', 0.3);
-    }
+      if (hs > 0.3) {
+        a.play('loco', 0.3); p.speed = hs; p.fwd = 1; p.side = 0;
+        if (a.cur.advance(p, dt, p.leg)) { this.game.audio.play('impact', { at: this.pos, vol: S === 'charge' ? 0.5 : 0.28, pitch: 0.7 }); this.game.camera.shake(S === 'charge' ? 0.22 : 0.1); this.game.particles.burst('dust', this.pos, 4, { speed: 1.5 }); }
+      } else a.play('idle', 0.35);
+    } else if (S === 'recover' && a.done) a.play('idle', 0.4);
     a.update(dt);
-    if (this.stateT < 0.05 && S === 'engage' && hs > 0.3) this.lastStep = 0;
-    // heavy footsteps
-    if (hs > 0.5) {
-      const ph = a.params.phase;
-      if (Math.floor(ph / Math.PI) !== Math.floor((this.lastPh ?? ph) / Math.PI)) { this.game.audio.play('impact', { at: this.pos, vol: 0.35, pitch: 1.4 }); this.game.camera.shake(0.06); }
-      this.lastPh = ph;
-    }
   }
 }

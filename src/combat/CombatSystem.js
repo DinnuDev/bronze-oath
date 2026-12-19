@@ -24,7 +24,7 @@ export class CombatSystem {
       if (d > e.radius + 0.6 && ang > halfArc) continue;
       hitSet.add(e);
       const dir = v.set(dx, 0, dz).normalize().clone();
-      const res = e.takeHit({ dmg: opts.dmg * (0.92 + Math.random() * 0.16), knock: opts.knock ?? 2, dir, heavy: !!opts.heavy, burn: opts.burn, source: player });
+      const res = e.takeHit({ dmg: opts.dmg * (0.92 + Math.random() * 0.16), knock: opts.knock ?? 2, dir, heavy: !!opts.heavy, burn: opts.burn, launch: opts.launch, source: player });
       if (res !== 'immune') hits++;
       g.onPlayerHit(e, res, opts);
     }
@@ -48,7 +48,7 @@ export class CombatSystem {
       const dx = e.pos.x - center.x, dz = e.pos.z - center.z, d = Math.hypot(dx, dz);
       if (d > radius + e.radius) continue;
       const fall = 1 - Math.min(d / (radius + e.radius), 1) * 0.4;
-      const res = e.takeHit({ dmg: dmg * fall, knock, dir: new THREE.Vector3(dx, 0, dz).normalize(), heavy: true, area: true, source: this.game.player });
+      const res = e.takeHit({ dmg: dmg * fall, knock, dir: new THREE.Vector3(dx, 0, dz).normalize(), heavy: true, launch: true, area: true, source: this.game.player });
       this.game.onPlayerHit(e, res, { heavy: true });
       hits++;
     }

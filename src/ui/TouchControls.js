@@ -17,6 +17,7 @@ export class TouchControls {
         <button class="tb jump" data-a="jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M24 36 L24 12 M14 22 L24 12 L34 22" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round"/></svg></button>
         <button class="tb special" data-a="special" aria-label="Wrath special"><svg viewBox="0 0 48 48"><path d="M24 4 L28 18 L42 18 L31 27 L35 42 L24 33 L13 42 L17 27 L6 18 L20 18 Z" fill="currentColor"/></svg></button>
         <button class="tb weapon" data-a="weaponNext" aria-label="Switch weapon"><span>⇄</span></button>
+        <button class="tb lock" data-a="lock" aria-label="Lock on"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="11" stroke="currentColor" stroke-width="3.5" fill="none"/><path d="M24 5v9M24 34v9M5 24h9M34 24h9" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg></button>
         <button class="tb interact hidden" data-a="interact" aria-label="Interact"><span>✋</span></button>
       </div>`;
     root.appendChild(el);
@@ -90,7 +91,19 @@ export class TouchControls {
     return s === 'on' || (s === 'auto' && (this.seenTouch || matchMedia('(pointer: coarse)').matches));
   }
   refresh() { this.el.dataset.enabled = this.enabled ? '1' : '0'; this.layout(); }
-  show(v) { this.el.classList.toggle('hidden', !v || !this.enabled); }
+  show(v) {
+    const on = v && this.enabled;
+    if (!on) this.reset();
+    this.el.classList.toggle('hidden', !on);
+  }
+  /** let go of everything: a hidden element never receives the finger-up, which used to leave the stick dead */
+  reset() {
+    const input = this.game.input;
+    this.stick = null; this.look = null;
+    input.touchAxis.x = input.touchAxis.y = 0; input.touchHeld.clear();
+    this.knob.style.transform = ''; this.base.classList.remove('active'); this.base.style.left = this.base.style.top = '';
+    for (const b of this.el.querySelectorAll('.tb.down')) b.classList.remove('down');
+  }
   layout() {
     const h = window.visualViewport?.height || innerHeight, w = window.visualViewport?.width || innerWidth;
     const s = Math.min(w, h);

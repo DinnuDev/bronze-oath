@@ -89,7 +89,7 @@ export class InputManager {
     if (!gp) return;
     const dz = (v) => (Math.abs(v) < 0.18 ? 0 : v);
     const b = (i) => gp.buttons[i]?.pressed;
-    const map = { attack: b(2), heavy: b(3), dodge: b(0), jump: b(1), block: b(4) || b(6), special: b(5) || b(7), interact: b(1) && false, pause: b(9), weaponNext: b(13) || b(12), sprint: b(10) };
+    const map = { attack: b(2), heavy: b(3), dodge: b(0), jump: b(1), block: b(4) || b(6), special: b(5) || b(7), interact: b(1) && false, pause: b(9), weaponNext: b(13) || b(12), sprint: b(10), lock: b(11) };
     this.gp = { x: dz(gp.axes[0]), y: -dz(gp.axes[1]) };
     this.prevPad = this.prevPad || {};
     for (const a in map) {

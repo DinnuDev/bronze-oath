@@ -25,6 +25,12 @@ export class UI {
       this.game.audio.play(b.dataset.act === 'back' ? 'uiBack' : 'ui');
       this.act(b.dataset.act, b.dataset);
     });
+    // tap anywhere outside the tablet, or press the interact key again, to put it down
+    this.layer.addEventListener('pointerdown', (e) => { if (this.current === 'lore' && !e.target.closest('.panel') && performance.now() - this.loreAt > 250) this.closeLore(); });
+    window.addEventListener('keydown', (e) => {
+      if (this.current !== 'lore' || e.repeat || performance.now() - this.loreAt < 250) return;
+      if (['Enter', 'Space'].includes(e.code) || this.game.input.actionsFor(e.code).includes('interact')) { e.preventDefault(); e.stopPropagation(); this.closeLore(); }
+    }, true);
     this.layer.addEventListener('pointerover', (e) => { if (e.target.closest?.('.btn:not([disabled])') && e.pointerType === 'mouse') this.game.audio.play('ui', { vol: 0.25 }); });
   }
 
@@ -45,7 +51,7 @@ export class UI {
     const g = this.game;
     if (['settings', 'armory', 'levels', 'credits'].includes(this.current)) return this.returnTo ? this.returnTo() : this.showTitle();
     if (this.current === 'pause') return g.resume();
-    if (this.current === 'lore') { this.hideAll(); g.state = 'playing'; return; }
+    if (this.current === 'lore') return this.closeLore();
   }
 
   act(a, d) {
@@ -85,7 +91,7 @@ export class UI {
       case 'reset-save': return this.confirm('Erase all saved progress? This cannot be undone.', async () => { await g.save.reset(); g.player.hp = undefined; g.player.applyStats(g.save.data); this.showSettings('game'); }, () => this.showSettings('game'));
       case 'yes': return this.onYes?.();
       case 'no': return this.onNo ? this.onNo() : this.back();
-      case 'close-lore': this.hideAll(); g.state = 'playing'; g.clock.getDelta(); return;
+      case 'close-lore': return this.closeLore();
       case 'skip-story': this.hideAll(); return;
     }
   }
@@ -127,7 +133,7 @@ export class UI {
           ${installable ? '<button class="btn ghost small" data-act="install">Install game</button>' : ''}
         </nav>
       </div>
-      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.0 · offline ready</span></div>`, { cls: 'title-screen' });
+      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.1 · offline ready</span></div>`, { cls: 'title-screen' });
   }
 
   showLevels() {
@@ -235,7 +241,8 @@ export class UI {
     this.screen('credits', `<div class="panel narrow"><header><h2>Credits</h2><button class="btn ghost small" data-act="back">Back</button></header>
       <div class="credits">
         <p class="lead">Bronze Oath is an original action game inspired by classic mobile hack-and-slash adventures set in Greek myth.</p>
-        <h4>Design, code, models, animation, music &amp; sound</h4><p>Built for this project — every model, texture, animation, sound effect and piece of music is generated procedurally at runtime.</p>
+        <h4>Design, code, models, animation, music &amp; sound</h4><p>Armour, creatures, weapons and architecture modelled in Blender for this project. Music and sound effects are synthesised at runtime.</p>
+        <h4>CC0 base assets</h4><p>Human base mesh: MakeHuman. Motion library: Quaternius. Rock scans and surface textures: Poly Haven.</p>
         <h4>Technology</h4><p>Three.js (MIT licence) · Web Audio API · Vite</p>
         <h4>Typefaces</h4><p>Cinzel by Natanael Gama and Cormorant Garamond by Christian Thalmann, both under the SIL Open Font License.</p>
       </div></div>`);
@@ -295,9 +302,22 @@ export class UI {
 
   showLore(title, text) {
     const g = this.game;
+    if (g.state !== 'playing') return;
     g.state = 'paused';
     g.input.releaseAll();
+    g.input.exitPointerLock(); // or the mouse stays captured and can't reach Close
+    clearTimeout(this.storyT);
+    this.loreAt = performance.now();
     this.screen('lore', `<div class="panel narrow lore"><h3>${esc(title)}</h3><p>${esc(text)}</p><button class="btn" data-act="close-lore">Close</button></div>`, { modal: true });
+  }
+  closeLore() {
+    const g = this.game;
+    if (this.current !== 'lore') return;
+    g.state = 'playing'; // before hideAll, which decides from the state whether touch controls come back
+    this.hideAll();
+    g.input.releaseAll(); g.clock.getDelta();
+    g.player.buffer = null; g.player.interactTarget = null; g.player.setState('loco');
+    this.loreClosed = performance.now();
   }
 
   // ---------------------------------------------------------------- platform
