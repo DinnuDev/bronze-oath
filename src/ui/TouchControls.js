@@ -1,4 +1,4 @@
-import { toView, view } from '../core/Screen.js';
+import { toView, view, blank } from '../core/Screen.js';
 
 // Touch controls. The action buttons sit on two arcs swept by the right thumb around one big attack button;
 // everything that is not needed right now (javelin with no target, weapon swap with one weapon, interact)
@@ -46,13 +46,14 @@ export class TouchControls {
       e.preventDefault();
       grab(this.stickZone, e);
       const p = toView(e);
-      this.stick = { id: e.pointerId, ox: p.x, oy: p.y };
+      this.stick = { id: e.pointerId, ox: p.x, oy: p.y, blank: blank(e) };
+      if (this.stick.blank) { this.base.classList.add('active'); input.touchPress('__move'); return; } // touchstart fills in the place
       this.base.style.left = (p.x - this.stickZone.offsetLeft) + 'px'; this.base.style.top = (p.y - this.stickZone.offsetTop) + 'px';
       this.base.classList.add('active');
       input.touchPress('__move');
     });
     const moveStick = (e) => {
-      if (!this.stick || e.pointerId !== this.stick.id) return;
+      if (!this.stick || e.pointerId !== this.stick.id || blank(e)) return;
       const R = this.radius, p = toView(e);
       let dx = p.x - this.stick.ox, dy = p.y - this.stick.oy;
       const l = Math.hypot(dx, dy);
@@ -73,21 +74,30 @@ export class TouchControls {
       this.base.style.left = ''; this.base.style.top = '';
     };
     this.stickZone.addEventListener('pointermove', moveStick);
+    this.stickZone.addEventListener('touchstart', (e) => {
+      if (!this.stick?.blank) return;
+      const p = toView(e.targetTouches[0]); this.stick.ox = p.x; this.stick.oy = p.y;
+      this.base.style.left = (p.x - this.stickZone.offsetLeft) + 'px'; this.base.style.top = (p.y - this.stickZone.offsetTop) + 'px';
+    }, { passive: true });
+    this.stickZone.addEventListener('touchmove', (e) => { const t = e.targetTouches[0]; if (this.stick?.blank && t) moveStick({ pointerId: this.stick.id, clientX: t.clientX, clientY: t.clientY }); }, { passive: true });
     this.stickZone.addEventListener('pointerup', endStick);
     this.stickZone.addEventListener('pointercancel', endStick);
 
     this.lookZone.addEventListener('pointerdown', (e) => {
       if (this.look || this.edit) return;
       grab(this.lookZone, e);
-      this.look = { id: e.pointerId, ...toView(e) };
+      this.look = { id: e.pointerId, ...toView(e), blank: blank(e) };
       input.lastDevice = 'touch';
     });
-    this.lookZone.addEventListener('pointermove', (e) => {
-      if (!this.look || e.pointerId !== this.look.id) return;
+    const moveLook = (e) => {
+      if (!this.look || e.pointerId !== this.look.id || blank(e)) return;
       const p = toView(e), s = 0.0055 * (game.settings.sensitivity ?? 1);
       input.addLook((p.x - this.look.x) * s, (p.y - this.look.y) * s * 0.7 * (game.settings.invertY ? -1 : 1));
       this.look.x = p.x; this.look.y = p.y;
-    });
+    };
+    this.lookZone.addEventListener('pointermove', moveLook);
+    this.lookZone.addEventListener('touchstart', (e) => { if (this.look?.blank) Object.assign(this.look, toView(e.targetTouches[0])); }, { passive: true });
+    this.lookZone.addEventListener('touchmove', (e) => { const t = e.targetTouches[0]; if (this.look?.blank && t) moveLook({ pointerId: this.look.id, clientX: t.clientX, clientY: t.clientY }); }, { passive: true });
     const endLook = (e) => { if (this.look && e.pointerId === this.look.id) this.look = null; };
     this.lookZone.addEventListener('pointerup', endLook);
     this.lookZone.addEventListener('pointercancel', endLook);

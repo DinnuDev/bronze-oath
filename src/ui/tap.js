@@ -1,3 +1,5 @@
+import { blank } from '../core/Screen.js';
+
 // Buttons answer the finger, not the browser's "click". Browsers drop the click of a tap that follows a swipe
 // too closely (they read it as stopping a scroll), which feels like a dead button in the middle of an action game.
 export function fastTaps(root, onTap) {
@@ -8,7 +10,7 @@ export function fastTaps(root, onTap) {
   root.addEventListener('pointerup', (e) => {
     const d = down; down = null;
     if (!d || d.id !== e.pointerId || !d.b || !d.b.isConnected || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14) return;
-    const at = document.elementFromPoint(e.clientX, e.clientY); if (!at || !d.b.contains(at)) return;
+    if (!blank(e)) { const at = document.elementFromPoint(e.clientX, e.clientY); if (!at || !d.b.contains(at)) return; }
     last = performance.now(); onTap?.(); d.b.click();
   }, true);
   // the browser's own click for the same tap would land on whatever screen has just opened

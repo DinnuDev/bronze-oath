@@ -21,6 +21,9 @@ export function measure() {
 /** pointer event -> view coordinates */
 export function toView(e) { return view.turned ? { x: e.clientY, y: view.physW - e.clientX } : { x: e.clientX, y: e.clientY }; }
 
+/** Chrome now and then delivers a touch's pointer events with every position at 0; the touch events are right */
+export const blank = (e) => e.pointerType === 'touch' && !e.clientX && !e.clientY && !e.screenX && !e.screenY;
+
 /** Call from a tap: go full screen and lock to landscape where the platform has it. */
 export async function goLandscape() {
   if (!matchMedia('(pointer: coarse)').matches) return;
