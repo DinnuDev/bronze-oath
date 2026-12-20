@@ -86,6 +86,9 @@ export class Game {
     this.clock = { getDelta: () => { const n = performance.now(); const d = (n - this.last) / 1000; this.last = n; return d; } };
     this.renderer.r.setAnimationLoop(() => this.frame());
     this.ui.showSplash();
+    setTimeout(() => this.updater?.tryApply(), 0);
+    // have every chapter's code in memory, so an update arriving mid-game can never pull it away
+    import('../world/levels/chapters.js').catch(() => {});
   }
 
   /**

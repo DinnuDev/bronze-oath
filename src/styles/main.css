@@ -178,3 +178,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 .cine-card p { margin: 0; font-style: italic; font-size: clamp(17px, 2.2cqw, 25px); }
 .cine-skip { position: absolute; top: calc(max(9cqh, var(--sat)) + 10px); right: calc(16px + var(--sar)); min-height: 44px; padding: 8px 18px; background: rgba(10,4,2,.6); border: 1px solid rgba(224,169,90,.5); color: var(--ink); font: 600 14px var(--display); letter-spacing: .08em; cursor: pointer; }
 .cine-skip kbd { display: none; margin-left: 8px; } .cinema.kb .cine-skip kbd { display: inline-grid; }
+
+/* ---------- updates ---------- */
+body.updating #app::after { content: 'Updating Bronze Oath…'; position: absolute; inset: 0; z-index: 99; display: grid; place-content: center; font: 600 24px var(--display); color: var(--gold); background: rgba(12,5,2,.94); }
+.updated-note { position: absolute; left: 50%; top: calc(14px + var(--sat)); transform: translateX(-50%); z-index: 60; padding: 8px 20px; background: rgba(12,5,2,.88); border: 1px solid var(--gold); color: var(--gold); font: 600 14px var(--display); }

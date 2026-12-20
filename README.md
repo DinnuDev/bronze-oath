@@ -181,3 +181,9 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - Music is written in `tools/music/score.js` and rendered by `tools/music/render.py` to `public/music` (needs Chrome and ffmpeg). Calm and battle loops share bars and harmony, so they crossfade in step.
 - Touch buttons: positions in `PLACE` in `src/ui/TouchControls.js`; players can move, resize, fade or mirror them in Settings, Controls.
 - `dev/play_chapters.py` plays chapters start to finish with a bot (needs `vite preview` on port 4173).
+
+## Automatic updates
+
+- `src/core/Updater.js` checks for a new version when the game opens, when it comes back to the foreground, when the device reconnects, and every 20 minutes. It downloads in the background and restarts only while loading, or on the opening or title screen. Mid-game it waits for the main menu.
+- `public/sw.js` stores a hash per file (filled in by `vite.config.js`), so an update downloads only the files that changed.
+- Raise `version` in `package.json` for each release; the title screen, Settings and the "Updated to version" note show it.

@@ -21,21 +21,20 @@ function precacheManifest() {
         }
       };
       walk(dist);
-      const list = files.filter((f) => f !== 'sw.js' && !(f.startsWith('music/') && !f.startsWith('music/shores'))).map((f) => './' + f);
-      list.unshift('./');
-      const hash = createHash('sha1');
-      for (const f of files) if (f !== 'sw.js') hash.update(readFileSync(join(dist, f)));
-      const swPath = join(dist, 'sw.js');
-      const sw = readFileSync(swPath, 'utf8')
-        .replace('self.__PRECACHE__ = [];', `self.__PRECACHE__ = ${JSON.stringify(list)};`)
-        .replace('__BUILD_HASH__', hash.digest('hex').slice(0, 10));
+      const sha = (f) => createHash('sha1').update(readFileSync(join(dist, f))).digest('hex').slice(0, 12);
+      const now = {}, lazy = {};
+      for (const f of files.sort()) if (f !== 'sw.js') ((f.startsWith('music/') && !f.startsWith('music/shores')) ? lazy : now)['./' + f] = sha(f);
+      now['./'] = now['./index.html'];
+      const swPath = join(dist, 'sw.js'), hash = createHash('sha1').update(JSON.stringify([now, lazy])).update(readFileSync(swPath)).digest('hex').slice(0, 10);
+      const sw = readFileSync(swPath, 'utf8').replace('const FILES = {}; const LAZY = {};', `const FILES = ${JSON.stringify(now)}; const LAZY = ${JSON.stringify(lazy)};`).replace('__BUILD_HASH__', hash);
       writeFileSync(swPath, sw);
-      console.log(`[precache] ${list.length} files listed in sw.js`);
+      console.log(`[precache] ${Object.keys(now).length} files listed in sw.js`);
     },
   };
 }
 
 export default defineConfig({
+  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) },
   base: './',
   build: {
     target: 'es2020',
