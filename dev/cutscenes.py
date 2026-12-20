@@ -1,35 +1,25 @@
 import asyncio,sys
 from playwright.async_api import async_playwright
-W,H=int(sys.argv[1]),int(sys.argv[2]);Q=sys.argv[3];T=sys.argv[4]=='1';OUT=sys.argv[5]
-async def main():
+async def main(ids,what):
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
-        c=await b.new_context(viewport={'width':W,'height':H},has_touch=T,is_mobile=T);pg=await c.new_page();L=[]
-        pg.on('pageerror',lambda e:L.append('PE '+str(e)+(e.stack or '')[:300]));pg.on('console',lambda m:L.append(m.text[:200]) if m.type=='error' else None)
-        await pg.add_init_script("localStorage.setItem('bronze-oath-settings',JSON.stringify({preset:'%s'}))"%Q)
+        pg=await b.new_page(viewport={'width':780,'height':360});pg.on('pageerror',lambda e:print('PE',e,(e.stack or '')[:300]))
+        await pg.add_init_script("localStorage.setItem('bronze-oath-settings',JSON.stringify({preset:'medium'}))")
         await pg.goto('http://localhost:4173/');await pg.wait_for_function('window.game&&game.ui&&game.ui.current==="splash"',timeout=120000)
-        await pg.evaluate("()=>{game.renderer.r.setAnimationLoop(null);window.draw=()=>game.renderer.render(game.scene,game.camera.cam,.016)}")
-        n=0
-        async def shot(name):
-            await pg.evaluate('draw()');await pg.wait_for_timeout(650);await pg.screenshot(path=f'/tmp/{OUT}_{name}.png')
-        async def film(name):
-            i=0
-            while await pg.evaluate("game.director.active"):
-                await pg.evaluate("(()=>{const d=game.director,i=d.i,dur=d.left;game.debugStep(dur*.6,1/60)})()")
-                await shot(f'{name}{i}')
-                await pg.evaluate("(()=>{const d=game.director,i=d.i;while(d.active&&d.i===i)game.debugStep(1/60-1e-6,1/60)})()");i+=1
-            print(name,i,await pg.evaluate("game.state+' '+game.ui.current+' '+game.player.state+' '+JSON.stringify(game.player.pos)+' hud '+!game.hud.el.classList.contains('hidden')"))
-        await shot('splash')
-        if T: await pg.touchscreen.tap(W/2,H/2)
-        else: await pg.keyboard.press('Enter')
-        await film('open');await shot('title')
-        await pg.click('[data-act=start]') if not T else await pg.tap('[data-act=start]')
-        await pg.wait_for_function('game.director.active');await film('pro');await shot('play')
-        if len(sys.argv)>6: print(L);await b.close();return
-        await pg.evaluate("(()=>{for(const e of game.enemies.list)if(e.type!=='cyclops'){e.alive=false;e.removed=true};game.player.pos.set(-.5,0,-113.5);game.debugStep(.1,1/60)})()");await film('flame')
-        await pg.evaluate("(()=>{game.player.pos.set(1,0,-195);for(const e of game.level.encounters){e.cleared=true;e.active=false};game.debugStep(.1,1/60)})()");await film('boss');
-        await pg.evaluate("game.debugStep(2,1/60)");await shot('fight')
-        await pg.evaluate("(()=>{const b=game.boss;b.phase=3;b.hp=5;game.player.pos.set(b.pos.x+1,0,b.pos.z+3);b.takeHit({dmg:50,dir:new game.player.pos.constructor(0,0,-1),knock:1});game.debugStep(1.2,1/60)})()");await film('fall')
-        await pg.evaluate("(()=>{game.player.pos.set(0,0,-235);game.debugStep(1,1/60);game.level.nearestInteractable(game.player).use()})()");await film('end');await shot('done')
-        print(L);await b.close()
-asyncio.run(main())
+        await pg.evaluate("()=>{const g=game;g.renderer.r.setAnimationLoop(null);window.sim=s=>{for(let i=0;i<s*30;i++)g.debugStep(1/30-1e-6,1/30)};window.draw=()=>g.renderer.render(g.scene,g.camera.cam,.016)}")
+        async def reel(tag):
+            n=0
+            while await pg.evaluate("game.state==='cine'") and n<9:
+                await pg.evaluate("()=>{const d=game.director,i=d.i;sim(Math.max(0,d.left*.62));draw()}");await pg.wait_for_timeout(700);await pg.screenshot(path=f'/tmp/K_{tag}_{n}.png',timeout=90000);n+=1
+                await pg.evaluate("()=>{const d=game.director,i=d.i;let k=0;while(d.active&&d.i===i&&k++<400)game.debugStep(1/30-1e-6,1/30)}")
+            print(tag,n)
+        if 'o' in what: await pg.evaluate("game.playOpening()");await reel('intro')
+        for id in ids:
+            await pg.evaluate(f"(async()=>{{await game.startLevel('{id}')}})()")
+            if 'a' in what: await reel(id+'_a')
+            else: await pg.evaluate("while(game.state==='cine')game.director.skip()")
+            if 'z' in what:
+                await pg.evaluate("""()=>{const g=game,A=g.level.bossDef.arena;for(const e of g.level.encounters)e.cleared=true;g.level.cleared.add('guard');g.level.resetRun();g.player.receiveHit=()=>'evaded';g.player.pos.set(0,0,A.z1-15);sim(.2);while(g.state==='cine')g.director.skip();sim(4);for(const e of g.enemies.list)if(!e.giant&&e.type!=='limb')e.damage(999);g.boss.state='engage';g.boss.hp=1;g.boss.hurt(99);for(let k=0;k<60&&g.state!=='cine';k++)sim(.1)}""");await reel(id+'_f')
+                await pg.evaluate("()=>{sim(3);game.completeLevel()}");await reel(id+'_z')
+        await b.close()
+asyncio.run(main([x for x in sys.argv[1].split(',') if x],sys.argv[2]))

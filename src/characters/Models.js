@@ -49,11 +49,6 @@ export function buildHarpy() { const { sk, mesh } = body('harpy', 2.2); return {
 // the chapter guardians: a body from the cast, resized and re-armed
 const GUARDIANS = {
   cyclops: { body: 'cyclops', h: 5, arm: 2.75, weapon: 'club' },
-  bullking: { body: 'cyclops', h: 5, arm: 2.75, weapon: 'hammer', tint: 0xb07050, horns: true },
-  colossus: { body: 'statue', h: 2.1, arm: 1.02, weapon: 'spear', shield: 'aspis', scale: 2.35, stone: true },
-  warlord: { body: 'raider', h: 1.9, arm: 1, weapon: 'kopis', shield: 'round', scale: 2.4, tint: 0xffd0b0 },
-  ferryman: { body: 'bone', h: 1.9, arm: 1, weapon: 'spear', scale: 2.5, tint: 0xa8d8c0 },
-  herald: { body: 'sentinel', h: 2.6, arm: 1.32, weapon: 'helios', shield: 'tower', scale: 1.85, tint: 0xfff0c0 },
 };
 export function buildGuardian(kind) {
   const G = GUARDIANS[kind], src = A.chars[G.body].material, { sk, mesh } = body(G.body, G.h);
@@ -76,12 +71,16 @@ export function buildGuardian(kind) {
   return { sk, mesh, ...arms, eye, scale: G.scale || 1 };
 }
 
-/** Marble guardian: the hero's body posed on guard, re-surfaced in stone. */
+/** Marble guardian: the hero's body on guard, turned to stone: the pose is baked into one plain mesh shared by every statue */
+let stone = null;
 export function buildStatue(mat) {
-  const { sk, mesh } = body('statue', 2.1);
-  mesh.material = mat;
-  const h = armHands(sk, 1.02, 'spear', 'aspis');
-  h.weapon.traverse((o) => { if (o.isMesh) o.material = mat; }); h.shield.material = mat;
-  const p = new Float32Array(91); CLIPS.guard.sample(0, p); sk.apply(p);
-  return sk;
+  if (!stone) {
+    const { sk, mesh } = body('statue', 2.1), h = armHands(sk, 1.02, 'spear', 'aspis'), p = new Float32Array(91), v = new THREE.Vector3(), n = new THREE.Vector3(), N3 = new THREE.Matrix3();
+    CLIPS.guard.sample(0, p); sk.apply(p); sk.root.updateMatrixWorld(true); mesh.skeleton.update();
+    const P = [], N = [], U = [], push = (g, pos) => { const ix = g.index; for (let k = 0; k < ix.count; k++) { const i = ix.getX(k); pos(i); v.toArray(P, P.length); n.toArray(N, N.length); U.push(g.attributes.uv.getX(i), g.attributes.uv.getY(i)); } };
+    { const g = mesh.geometry, b = new THREE.Vector3(); push(g, (i) => { v.fromBufferAttribute(g.attributes.position, i); n.fromBufferAttribute(g.attributes.normal, i); b.copy(v).addScaledVector(n, 0.001); mesh.applyBoneTransform(i, v); mesh.applyBoneTransform(i, b); n.subVectors(b, v).normalize(); }); }
+    for (const m of [h.weapon.children[0], h.shield]) { N3.getNormalMatrix(m.matrixWorld); const g = m.geometry; push(g, (i) => { v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(m.matrixWorld); n.fromBufferAttribute(g.attributes.normal, i).applyMatrix3(N3).normalize(); }); }
+    stone = new THREE.BufferGeometry(); stone.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); stone.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); stone.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); stone.userData.shared = true; mesh.skeleton.dispose();
+  }
+  const root = new THREE.Group(), m = new THREE.Mesh(stone, mat); m.castShadow = m.receiveShadow = true; root.add(m); return { root };
 }

@@ -1,13 +1,12 @@
 import * as THREE from 'three';
-import { HEALTH_DROPS } from '../config/gameConfig.js';
+import { HEALTH_DROPS, BOSSES } from '../config/gameConfig.js';
 
 // Runs a level: lazy-loads its module (code-split per level), builds it, and drives
 // encounters/waves, gates, checkpoints, pickups, breakables, hazards, interactables,
 // zone atmosphere, the boss trigger and level completion. No full page reload needed.
 
 const LEVEL_MODULES = {
-  shores: () => import('./levels/shores.js').then((m) => m.default),
-  ...Object.fromEntries(['temple', 'valley', 'underworld', 'labyrinth', 'olympus'].map((id) => [id, () => import('./levels/chapters.js').then((m) => m[id])])),
+  ...Object.fromEntries(['shores', 'temple', 'valley', 'underworld', 'labyrinth', 'olympus'].map((id) => [id, () => import('./levels/chapters.js').then((m) => m[id])])),
 };
 
 const tmp = new THREE.Vector3();
@@ -31,9 +30,10 @@ export class LevelManager {
 
   async load(id) {
     const g = this.game;
-    this.unload();
-    this.def = await LEVEL_MODULES[id]();
+    const def = await LEVEL_MODULES[id](); await g.assets.loadTitan(def.titan); // if this fails (offline), the old chapter is still whole
+    this.unload(); this.def = def;
     this.id = id;
+    g.enemies.dropTitans(); g.assets.freeTitans(def.titan);
     g.world.clear();
     this.altarPos = { x: 0, y: 0, z: -239 }; this.curZone = -1;
     const built = this.def.build(g, this);
@@ -44,7 +44,7 @@ export class LevelManager {
     this.statics = [];
     this.group.updateMatrixWorld(true);
     this.group.traverse((o) => {
-      if (!(o.isMesh || o.isInstancedMesh) || o.material.isShaderMaterial || o.frustumCulled === false || o.geometry.attributes.aW) return;
+      if (!(o.isMesh || o.isInstancedMesh) || o.userData.far || o.material.isShaderMaterial || o.frustumCulled === false || o.geometry.attributes.aW) return;
       let s; if (o.isInstancedMesh) { o.computeBoundingSphere(); s = o.boundingSphere.clone().applyMatrix4(o.matrixWorld); } else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); s = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld); }
       this.statics.push({ o, s, cast: o.castShadow, big: s.radius > 14 });
     });
@@ -61,16 +61,17 @@ export class LevelManager {
     if (this.group) {
       g.scene.remove(this.group);
       // free what this chapter built for itself; geometry that belongs to the asset library stays
-      const shared = new Set(g.assets.geo.values()), gone = new Set();
+      const shared = new Set(g.assets.geo.values()), gone = new Set(), own = new Set(Object.values(g.assets.tex).flatMap((t) => t.isTexture ? [t] : Object.values(t)));
       for (const c of [...Object.values(g.assets.chars), ...Object.values(g.assets.gear)]) shared.add(c.geometry);
       this.group.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
+        if (o.material?.map?.isCanvasTexture && !own.has(o.material.map)) gone.add(o.material.map);
         if (o.isSkinnedMesh) o.skeleton.dispose(); // statues: one bone texture each
         if (o.isMesh && !o.geometry.userData.shared && !shared.has(o.geometry) && o.geometry !== g.fx.pillarGeo) gone.add(o.geometry);
       });
       for (const x of gone) x.dispose();
       this.paveMat = null; this.hzGeo = null;
-      this.group = null;
+      this.group = null; this.onReset = this.onRise = this.onSolved = null;
     }
   }
 
@@ -81,7 +82,7 @@ export class LevelManager {
     const useCp = fromCheckpoint && prog.level === this.id && prog.checkpoint;
     this.cleared = new Set(useCp ? prog.cleared : []);
     this.activeCheckpoint = useCp ? this.checkpoints.find((c) => c.id === prog.checkpoint) : null;
-    for (const id of this.activeCheckpoint?.clears || []) this.cleared.add(id);
+    for (const c of this.checkpoints) if (this.activeCheckpoint && this.checkpoints.indexOf(c) <= this.checkpoints.indexOf(this.activeCheckpoint)) for (const id of c.clears || []) this.cleared.add(id);
     this.resetRun();
     this.stats = { time: 0, kills: 0, deaths: 0, collected: 0, startCollected: this.collectedCount(), dmgTaken: 0 };
     return this.activeCheckpoint || this.start;
@@ -98,10 +99,13 @@ export class LevelManager {
       e.cleared = this.cleared.has(e.id);
       if (!e.cleared && e.waves[0]) this.spawnWave(e, 0, false);
     }
+    for (const p of this.puzzles) p.reset(this.cleared.has(p.id));
+    this.said = 0; this.speech = []; this.spoken = new Set(); this.onReset?.();
     // boss
     this.bossState = this.cleared.has('boss') ? 'done' : 'waiting';
     if (this.bossState !== 'done') {
-      g.boss = g.enemies.spawn('cyclops', this.bossDef.pos, { facing: this.bossDef.facing, kind: this.bossDef.kind });
+      this.guarding = !!this.bossDef.guard && !this.cleared.has('guard');
+      g.boss = this.guarding ? g.enemies.spawn('cyclops', this.bossDef.guard, { facing: 0, kind: this.bossDef.guard.kind }) : BOSSES[this.bossDef.kind].giant ? g.enemies.spawnTitan(this.bossDef.kind, this.bossDef.pos, { arena: this.bossDef.arena }) : g.enemies.spawn('cyclops', this.bossDef.pos, { facing: this.bossDef.facing, kind: this.bossDef.kind });
     } else g.boss = null;
     this.altarReady = this.bossState === 'done';
     this.updateAltar();
@@ -185,6 +189,7 @@ export class LevelManager {
     }
     // boss trigger
     if (this.bossState === 'waiting' && pl.alive && this.bossDef.trigger(pl.pos)) { this.bossState = 'intro'; g.startBossIntro(g.boss, this.bossDef); for (const id of this.bossDef.lock) this.setGate(this.gates[id], true); }
+    this.updateVoices(dt);
     // hazards
     for (const h of this.hazards) this.updateHazard(h, dt);
     // checkpoints
@@ -195,7 +200,7 @@ export class LevelManager {
     this.updatePickups(dt);
     // interact prompt
     const threat = g.enemies.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state) && Math.hypot(e.pos.x - pl.pos.x, e.pos.z - pl.pos.z) < 12);
-    this.canInteract = !threat && pl.alive && g.state === 'playing';
+    this.threat = threat; this.canInteract = pl.alive && g.state === 'playing';
     const it = this.canInteract ? this.nearestInteractable(pl) : null;
     g.hud.prompt(it ? it.prompt : null);
     // laurels spin
@@ -206,6 +211,13 @@ export class LevelManager {
     }
     // zone atmosphere
     this.updateAtmosphere(this.snapAir ? 99 : dt, (g.stage || pl.pos).z); this.snapAir = false;
+  }
+
+  /** Elpis and others speak as the hero reaches a place; each line is heard once in a run, and not over a fight's opening */
+  updateVoices(dt) {
+    const g = this.game, p = g.player.pos; if (g.state !== 'playing' || !g.player.alive || g.camera.focus) return;
+    (this.def.voices || []).forEach((v, i) => { if (!this.spoken.has(i) && v.at(p, this)) { this.spoken.add(i); if (!g.firstTime('voice:' + this.id + i)) return; this.speech.push(...v.say.map(([who, text]) => ({ who, text }))); } });
+    if ((this.said -= dt) <= 0 && this.speech.length) { const s = this.speech.shift(); this.said = 2 + s.text.length * 0.052; g.hud.say(s.who, s.text, this.said - 0.3); }
   }
 
   updateAtmosphere(dt, z) {
@@ -240,7 +252,7 @@ export class LevelManager {
         h.hitDone = true;
         pl.receiveHit({ dmg: 16, dir: new THREE.Vector3(pl.pos.x - h.x, 0, pl.pos.z - h.z).normalize(), attacker: null, unblockable: true, knock: 8 });
       }
-      for (const e of g.enemies.list) if (e.alive && !e.def.flying && e.type !== 'cyclops' && Math.hypot(e.pos.x - h.x, e.pos.z - h.z) < h.r && !h['hit' + e.type + g.enemies.list.indexOf(e)]) { h['hit' + e.type + g.enemies.list.indexOf(e)] = true; e.takeHit({ dmg: 20, knock: 6, dir: new THREE.Vector3(0, 0, 1), heavy: true }); }
+      for (const e of g.enemies.list) if (e.alive && !e.def.flying && !e.def.boss && Math.hypot(e.pos.x - h.x, e.pos.z - h.z) < h.r && !h['hit' + e.type + g.enemies.list.indexOf(e)]) { h['hit' + e.type + g.enemies.list.indexOf(e)] = true; e.takeHit({ dmg: 20, knock: 6, dir: new THREE.Vector3(0, 0, 1), heavy: true }); }
     } else h.light.intensity = cyc >= warn ? 6 * ((cyc - warn) / 1.2) : 2;
     if (cyc < warn) { h.warned = false; h.erupted = false; for (const k in h) if (k.startsWith('hit') && k !== 'hitDone') delete h[k]; }
   }
@@ -358,7 +370,7 @@ export class LevelManager {
   nearestInteractable(pl) {
     let best = null, bd = Infinity;
     for (const it of this.interactables) {
-      if (!it.enabled()) continue;
+      if ((this.threat && !it.danger) || !it.enabled()) continue;
       const d = Math.hypot(pl.pos.x - it.x, pl.pos.z - it.z);
       if (d < it.r && d < bd) { bd = d; best = it; }
     }
@@ -376,18 +388,23 @@ export class LevelManager {
 
   updateAltar() { this.altar?.setReady(this.altarReady); }
 
+  /** the chapter's giant comes after its guard has fallen */
+  callGiant() {
+    const g = this.game; this.guarding = false; this.cleared.add('guard'); const pr = g.save.data.progress; if (pr.level === this.id && pr.checkpoint && !pr.cleared.includes('guard')) { pr.cleared.push('guard'); g.save.save(); }
+    g.boss = g.enemies.spawnTitan(this.bossDef.kind, this.bossDef.pos, { arena: this.bossDef.arena }); this.bossState = 'intro'; g.startBossIntro(g.boss, this.bossDef);
+  }
   bossDefeated(boss) {
     const g = this.game;
     this.bossState = 'done';
     this.cleared.add('boss');
     for (const id of this.bossDef.lock) this.setGate(this.gates[id], false);
-    this.lootAt = boss.pos;
+    this.lootAt = boss.giant ? { x: g.player.pos.x, y: 0, z: g.player.pos.z - 2 } : boss.pos;
   }
   /** after the boss scene: the wreath appears and his hoard scatters */
   freeAltar() {
     const g = this.game;
     if (this.altarReady) return;
-    this.altarReady = true; this.updateAltar();
+    this.altarReady = true; this.updateAltar(); if (g.boss?.giant && !g.boss.hidden) g.boss.depart();
     this.dropLoot(this.lootAt, 40); this.dropHealth(this.lootAt, 'bossFall');
     g.hud.objective('Claim the Oath at the altar');
   }

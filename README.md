@@ -1,10 +1,10 @@
 # BRONZE OATH
 
-An original 3D hack-and-slash action game for the browser, set in a mythic ancient Greek world. You play Kallias, the last shield of the shore-watch. You fight raiders, the walking dead, bronze sentinels and harpies up a burning coast to face **Argeon, the Stone-Eyed**, a three-phase cyclops.
+An original 3D hack-and-slash action game for the browser, set in a mythic ancient Greek world. You play Kallias, the last shield of the shore-watch. With Elpis, a talking spark from the eternal flame, you cross six lands to find out why the six giants of the old world are waking. They stand ten to fifty metres tall, and no two are fought the same way.
 
 The game is inspired by the classic mobile action adventures of the Java ME era: a lone warrior, melee combos, block and dodge, upgrades and a boss at the end of each chapter. It is its own game with its own name, characters, story, levels, art and music. It uses nothing from any existing game. Characters, armour, weapons and architecture are modelled in Blender (scripts in `tools/blender`), over CC0 base assets listed under *Asset sources*.
 
-This release is a **vertical slice**: Chapter I is complete and the campaign structure for Chapters II–VI is already in place.
+All six chapters are complete and open from the start.
 
 ---
 
@@ -42,12 +42,17 @@ src/
     Harpy.js               Flying AI: circle, telegraphed dive, grounded recovery
     BossController.js      Argeon: 3 phases, sweep / smash + shockwave / stomp / boulder throw / charge / summon
     EnemyManager.js        Pools, attack-token budget, separation, sleep culling
+  titans/                  The giants: TitanBody (materials, reach), Titan (framework), fights (the six battles), WyrmBody
+  story/Companion.js       Elpis, who talks and points at things that can be used
   combat/CombatSystem.js   Swept-arc weapon hits, AoE, enemy strikes, block/parry resolution
   world/
     WorldManager.js        Analytic collision: walk areas, blockers, platforms, gates, camera occlusion
     LevelManager.js        Lazy level loading, encounters & waves, gates, checkpoints, pickups, hazards, boss trigger
     Environment.js         Sky, ocean and lava shaders, terrain, columns, temple, ships, shrine, pottery…
-    levels/shores.js       Chapter I: Shores of Lakon (code-split, loaded on demand)
+    levels/chapters.js     The six chapters as data: rooms, fights, story lines, openings, set dressing
+    levels/chapter.js      Builds a chapter from that data
+    traps.js, puzzles.js   One kind of trap and puzzle per chapter (two or three traps in IV and V)
+    Vista.js               Horizon landmarks, birds, drifting motes, distant processions
   camera/CameraController.js  Follow / boss framing / cinematic / orbit, collision, shake, portrait-aware FOV
   effects/
     ParticleManager.js     Pooled GPU particles (sparks, dust, embers, fire, smoke…)
@@ -112,11 +117,20 @@ You can remap every keyboard action in **Settings → Controls**, and swap Space
 - **Wrath** fills as you deal and take damage. Spend it on a leaping area slam.
 - **Enemies telegraph** with a glowing weapon and a "!" marker, which turns red for heavy or unblockable attacks. Only one or two enemies commit to an attack at a time.
 
-## Chapter I walkthrough (spoiler-light)
+## The six chapters (spoilers)
 
-The Landing → Road of Columns (a locked arena fight in waves) → Shrine of the Eternal Flame (checkpoint) → The Burning Pass (harpies, a sentinel, lava vents) → Court of the Stone-Eye (boss) → swear the oath at the altar.
+| | Puzzle | Traps | Giant, and how to bring it down |
+|---|---|---|---|
+| I Shores | Push two statues onto bronze plates | Lava vents | Oreios, a mountain. Break both fists after they land, then strike the brow |
+| II Temple | Pass moonlight along five mirrors | Swinging blades | Sige, the goddess. Hide from her gaze behind columns and turn three mirrors on her |
+| III Valley | Ring three war gongs with javelins | Rolling boulders | Drakaina, a wyrm. Fire a harpoon when she rears up |
+| IV Underworld | Light bowls in the order a lost soul walks | Crumbling floor, grasping hands | Nekros, the ferryman. Jump the oar, put out his three lanterns with javelins |
+| V Maze | Levers that each move more than one wall | Spike rows, fire mouths | Asterion, the bull. Bait his charge into a pillar |
+| VI Sky | Line up three star rings that drag each other | Wind gusts, lightning | Astrape, the herald. Return three thunderbolts with a raised shield |
 
-There are three golden laurels to find: one in a cove behind the beach rocks, one behind a cracked wall that needs a heavy blow, and one on a basalt pedestal that you have to jump onto. Collecting all three lets you buy the Blade of Helios.
+Chapter I in order: The Landing → Road of Columns → Shrine (statues) → The Burning Pass → the court, where Argeon the cyclops stands guard, and then what was behind the temple.
+
+Every chapter hides three golden laurels. In Chapter I: one in a cove behind the beach rocks, one behind a cracked wall that needs a heavy blow, and one on a basalt pedestal that you have to jump onto. Collecting all three lets you buy the Blade of Helios.
 
 ## Asset sources
 
@@ -154,7 +168,7 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 
 ## Known limitations
 
-- **Download size** is about 26 MB of models, textures and animation, cached for offline play after the first visit.
+- **Download size** is about 30 MB for the first visit. The other chapters' giants (9 MB) and music follow as they are needed.
 - **Scene weight** (measured, including shadows): roughly 2.5 M triangles on High, 1.2 M on Medium, 0.9 M on Low. Low and Medium load lighter models. Frame rate on real phones still needs checking.
 - **Graphics preset changes** to model detail, shadow-map size and anti-aliasing fully apply after a reload.
 - **Orientation.** On iOS, landscape can't be locked programmatically, so the game adapts to portrait instead of asking you to rotate.
@@ -170,17 +184,19 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 ## Landscape, cutscenes and hit feedback
 
 - `src/core/Screen.js`: on a handheld held upright, `#app` is turned 90 degrees; the first tap also asks for full screen and a landscape lock where the browser has it. Convert pointer positions with `toView(e)`, and size UI in `cqw`/`cqh` (container units), never `vw`/`vh`.
-- `src/cinema/`: `Director.js` plays shots, `scenes.js` holds the story (opening, prologue, eternal flame, Argeon, his fall, ending). Every scene can be skipped; story scenes play once per journey.
+- `src/cinema/`: `Director.js` plays shots, `scenes.js` holds the story that chapters share; each chapter's own opening and ending sit in `chapters.js`. Every scene can be skipped; story scenes play once per journey.
 - `src/ui/GameHUD.js`: enemy health bars, damage numbers, hit counter, and the red arc that points to an attacker.
 
 ## Chapters, javelins, score and controls
 
-- All six chapters are playable and open from the start (Level Select). `src/world/levels/chapters.js` describes II-VI as data: rooms on a 1 m grid, style, encounters, story lines. `chapter.js` grows terrain, walls, colonnades and cliffs from the outline of the rooms. Chapter I keeps its hand-built `shores.js`.
-- `BOSSES` in `src/config/gameConfig.js` sets each guardian's body, pace and favourite moves; `buildGuardian` in `Models.js` dresses them.
+- All six chapters are playable and open from the start (Level Select). `src/world/levels/chapters.js` describes II-VI as data: rooms on a 1 m grid, style, encounters, story lines. `chapter.js` grows terrain, walls, colonnades and cliffs from the outline of the rooms. 
+- `BOSSES` in `src/config/gameConfig.js` sets each giant's size, health and surface. Each fight in `src/titans/fights.js` is a script: `yield 1` waits a second, `yield () => test` waits for something to happen.
+- Giants are sculpted by `tools/blender/titans.py` (run one at a time: `OUT=<dir> python titans.py oreios`), then packed with `pack.mjs`. `statue.mjs` makes the light statue from `hero_lo.glb`. A giant's files load with its chapter and are freed after it; the other chapters' giants download quietly during the first sitting for offline play.
+- Puzzles remember being solved once a checkpoint is lit. Lines for Elpis are `voices` in the chapter data.
 - `src/combat/Javelins.js`: three javelins that refill. One hit drops a flying harpy and leaves her open to a finisher; a raised shield breaks her dive.
 - Music is written in `tools/music/score.js` and rendered by `tools/music/render.py` to `public/music` (needs Chrome and ffmpeg). Calm and battle loops share bars and harmony, so they crossfade in step.
 - Touch buttons: positions in `PLACE` in `src/ui/TouchControls.js`; players can move, resize, fade or mirror them in Settings, Controls.
-- `dev/play_chapters.py` plays chapters start to finish with a bot (needs `vite preview` on port 4173).
+- `dev/play_chapters.py shores,temple` plays chapters start to finish with a bot, puzzles and giants included (needs `vite preview` on port 4173). `dev/test_giants.py` checks dying, returning, winning and changing chapter.
 
 ## Automatic updates
 

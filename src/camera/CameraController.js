@@ -93,8 +93,8 @@ export class CameraController {
       const d = Math.hypot(dx, dz);
       const want = Math.atan2(dx, dz);
       if (this.idleLook > 0.8 && d > 1.5) this.yaw = lerpAngle(this.yaw, want, 1 - Math.exp(-dt * 2.4));
-      wantDist = this.baseDist + Math.min(d * 0.18, 3.5) + 1.2;
-      this.pitch = THREE.MathUtils.lerp(this.pitch, 0.42, 1 - Math.exp(-dt * 1.5));
+      const big = this.focus.giant; wantDist = big ? this.baseDist + 7 : this.baseDist + Math.min(d * 0.18, 3.5) + 1.2;
+      this.pitch = THREE.MathUtils.lerp(this.pitch, big ? 0.27 : 0.42, 1 - Math.exp(-dt * 1.5));
     } else if (lock && lock.alive) {
       // lock-on: keep the hero between camera and target
       const dx = player.pos.x - lock.pos.x, dz = player.pos.z - lock.pos.z, d = Math.hypot(dx, dz);
@@ -132,8 +132,9 @@ export class CameraController {
     this.curDist = allowed < this.curDist ? THREE.MathUtils.lerp(this.curDist, allowed, 1 - Math.exp(-dt * 20)) : THREE.MathUtils.lerp(this.curDist, allowed, 1 - Math.exp(-dt * 3));
     cam.position.copy(this.smoothTarget).addScaledVector(tmp, this.curDist);
     this.lookAt.copy(this.smoothTarget);
-    if (this.focus && this.focus.alive) this.lookAt.y += 0.4;
+    this.up = THREE.MathUtils.lerp(this.up || 0, this.focus?.alive ? (this.focus.giant ? (this.focus.state === 'stagger' ? 0.6 : 2.1) : 0.4) : 0, 1 - Math.exp(-dt * 2.5)); this.lookAt.y += this.up;
     cam.lookAt(this.lookAt);
+    const wf = this.baseFov + (this.focus?.alive && this.focus.giant ? 15 : 0); if (Math.abs(cam.fov - wf) > 0.05) this.setFov(cam.fov + (wf - cam.fov) * Math.min(1, dt * 2));
     this.applyShake(dt);
   }
 

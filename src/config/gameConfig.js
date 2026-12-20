@@ -132,20 +132,27 @@ export const HEALTH_DROPS = { raider: [1, 12], bone: [1, 8], harpy: [1, 10], sen
 // Chapter guardians. All fight with the Boss controller; body, weapon, pace and favourite moves differ.
 export const BOSSES = {
   cyclops: { name: 'Argeon, the Stone-Eyed', short: 'Argeon', title: 'Guardian of the Temple Court', body: 'cyclops', p2: 'Argeon grows furious', p3: 'Argeon calls the dead!' },
-  colossus: { name: 'The Silent Colossus', short: 'The Colossus', title: 'Keeper of the Last Door', body: 'colossus', hp: 1450, speed: 2.7, p2: 'The marble cracks', p3: 'The Colossus breaks its silence!', glow: 0x4a8cff, rage: 0x9cc4ff, smash: 1.5 },
-  warlord: { name: 'Drakon, Warlord of Spears', short: 'Drakon', title: 'King of the Road', body: 'warlord', hp: 1400, speed: 3.7, pace: 1.1, p2: 'Drakon casts his shield aside', p3: 'Drakon calls his captains!', glow: 0xff6a20, rage: 0xff2010, sweep: 1.5, early: ['charge'] },
-  ferryman: { name: 'Nekros, the Ferryman', short: 'Nekros', title: 'Rower of the Dead', body: 'ferryman', hp: 1350, speed: 3.3, pace: 1.12, p2: 'Nekros takes his due', p3: 'The unburied rise!', glow: 0x2cff9c, rage: 0x9cffd8, early: ['throw'] },
-  bullking: { name: 'Asterion, the Bull-King', short: 'Asterion', title: 'Heart of the Maze', body: 'bullking', hp: 1650, speed: 3.4, p2: 'Asterion paws the stone', p3: 'Asterion sees red!', glow: 0xff5020, rage: 0xff1800, early: ['charge'], charge: 2 },
-  herald: { name: 'Astrape, Herald of the Sky', short: 'Astrape', title: 'Bearer of the Lightning', body: 'herald', hp: 1700, speed: 3.5, pace: 1.12, p2: 'The air begins to hum', p3: 'Astrape calls her wings!', glow: 0x9cc8ff, rage: 0xffffff, early: ['throw'], smash: 1.3 },
+  // the giants. body: how the model is finished; stand: how deep it stands below the court; lean: how far it bends over it
+  oreios: { giant: true, name: 'Oreios, the Mountain', short: 'Oreios', title: 'Who Was Asleep', hp: 1250, glow: 0xff8a30, voice: 0.45, stand: -30.5, sunk: -66, lean: 0.34, hand: 'Stone fist', core: 'Brow', handHp: 130, riseT: 4.2, bleed: 'clay', hint: 'His head is down. Strike the brow!', p2: 'Fire wakes inside the mountain', p3: 'The mountain is coming apart!',
+    body: { scale: 30, tile: 'cliff', freq: 1.5, mix: 0.75, bump: 0.05, hot: 0xff5a18, moss: 0.7, crack: 5, animSpeed: 0.3 } },
+  goddess: { giant: true, name: 'Sige, the Silent Goddess', short: 'Sige', title: 'Who Listened Too Long', hp: 760, glow: 0x9cc8ff, voice: 0.95, stand: -23.5, sunk: -23.5, lean: 0.26, hand: 'Marble hand', core: 'Veil', handHp: 150, bleed: 'dust', hint: 'She is blind. Strike while she is down!', p2: 'The marble cracks', p3: 'She opens her mouth!',
+    body: { scale: 24, tile: 'marble', freq: 1.2, mix: 0.45, bump: 0.012, hot: 0x2c5cb0, crack: 5, animSpeed: 0.3 } },
+  wyrm: { giant: true, name: 'Drakaina of the Red Sand', short: 'Drakaina', title: 'Mother Under the Road', hp: 1000, glow: 0xffa030, voice: 0.75, size: 3.3, bleed: 'ichor', p2: 'She coils beneath you', p3: 'She will not leave the nest!' },
+  ferryman: { giant: true, name: 'Nekros, the Ferryman', short: 'Nekros', title: 'Who Was Never Paid', hp: 1300, glow: 0x2cff9c, voice: 0.6, stand: -25, sunk: -56, lean: 0.3, hand: 'Bone hand', core: 'Skull', handHp: 150, riseT: 3.6, bleed: 'bone', hint: 'He cannot see you. Break the skull!', p2: 'Nekros takes his due', p3: 'The unburied rise!',
+    body: { scale: 25, gain: 2, tile: 'cliff', freq: 1.6, mix: 0.35, bump: 0.02, hot: 0x148a50, crack: 5, animSpeed: 0.35 } },
+  bull: { giant: true, name: 'Asterion, the Bull-King', short: 'Asterion', title: 'Who Never Saw the Sea', hp: 1250, glow: 0xff5020, voice: 0.7, bleed: 'ichor', p2: 'Asterion paws the stone', p3: 'Asterion sees red!',
+    body: { scale: 5.6, tile: 'cloth', freq: 5, mix: 0.35, bump: 0.004, hot: 0xff4a18, crack: 6 } },
+  herald: { giant: true, name: 'Astrape, Herald of the Sky', short: 'Astrape', title: 'Who Was Only Told', hp: 1350, glow: 0x9cc8ff, voice: 1.1, hover: -3, bleed: 'azure', p2: 'The air begins to hum', p3: 'Astrape calls the whole storm!',
+    body: { scale: 9, tile: 'basalt', freq: 3, mix: 0.25, bump: 0.004, hot: 0x3c70b8, crack: 6, wings: true, animSpeed: 0.5 } },
 };
 
 export const LEVELS = [
-  { id: 'shores', name: 'Shores of Lakon', blurb: 'Black sails have reached the coast. Hold the temple road.' },
-  { id: 'temple', name: 'Temple of the Silent Gods', blurb: 'A moonlit house of statues, and one that still walks.' },
-  { id: 'valley', name: 'Valley of Spears', blurb: 'A red canyon where harpies nest above the last war.' },
-  { id: 'underworld', name: 'Ash Halls Below', blurb: 'Cross the green river. The ferryman wants paying.' },
-  { id: 'labyrinth', name: 'The Bull-King\'s Maze', blurb: 'Follow the golden thread to the heart of the walls.' },
-  { id: 'olympus', name: 'Stair of the Sky', blurb: 'Bridges of marble over the clouds, and lightning on the steps.' },
+  { id: 'shores', name: 'Shores of Lakon', blurb: 'Black sails on the coast, and a hill behind the temple that has shoulders.' },
+  { id: 'temple', name: 'Temple of the Silent Gods', blurb: 'A moonlit house where nobody may speak. Do not let her look at you.' },
+  { id: 'valley', name: 'Valley of Spears', blurb: 'Nine wars were fought over this road. Something under it won them all.' },
+  { id: 'underworld', name: 'Ash Halls Below', blurb: 'The dead have been queueing for a hundred years. The ferryman has stopped.' },
+  { id: 'labyrinth', name: 'The Bull-King\'s Maze', blurb: 'Walls that move, floors that bite, and someone who wants to see the sea.' },
+  { id: 'olympus', name: 'Stair of the Sky', blurb: 'One more stair, above the weather, and the one who was told to break you.' },
 ];
 
 export const DEFAULT_BINDINGS = {
