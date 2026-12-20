@@ -20,6 +20,9 @@ const ICON = {
 const PLACE = { attack: [66, 66, 104], heavy: [172, 50, 68], block: [152, 124, 68], dodge: [78, 168, 68], jump: [246, 44, 56], javelin: [226, 112, 60], special: [160, 200, 64], lock: [86, 242, 56] };
 const NAME = { attack: 'Attack', heavy: 'Heavy attack', block: 'Block', dodge: 'Dodge', jump: 'Jump', javelin: 'Throw javelin', special: 'Wrath', lock: 'Lock on, next target' };
 
+/** keep following this finger; a very quick tap may already have lifted, which must not cost the press */
+const grab = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch { /* already up */ } };
+
 export class TouchControls {
   constructor(game, root) {
     this.game = game;
@@ -41,7 +44,7 @@ export class TouchControls {
     this.stickZone.addEventListener('pointerdown', (e) => {
       if (this.stick || this.edit) return;
       e.preventDefault();
-      this.stickZone.setPointerCapture?.(e.pointerId);
+      grab(this.stickZone, e);
       const p = toView(e);
       this.stick = { id: e.pointerId, ox: p.x, oy: p.y };
       this.base.style.left = (p.x - this.stickZone.offsetLeft) + 'px'; this.base.style.top = (p.y - this.stickZone.offsetTop) + 'px';
@@ -75,7 +78,7 @@ export class TouchControls {
 
     this.lookZone.addEventListener('pointerdown', (e) => {
       if (this.look || this.edit) return;
-      this.lookZone.setPointerCapture?.(e.pointerId);
+      grab(this.lookZone, e);
       this.look = { id: e.pointerId, ...toView(e) };
       input.lastDevice = 'touch';
     });
@@ -92,7 +95,7 @@ export class TouchControls {
     for (const b of el.querySelectorAll('[data-a]')) {
       const a = b.dataset.a; let drag = null, aim = null;
       b.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); b.setPointerCapture?.(e.pointerId); b.classList.add('down');
+        e.preventDefault(); grab(b, e); b.classList.add('down');
         if (this.edit) { const p = toView(e), o = this.edit[a] || [0, 0]; if (PLACE[a]) drag = { x: p.x, y: p.y, o: [...o] }; return; }
         game.audio.unlock();
         // javelin: a tap throws at the marked enemy; sliding sideways first changes who is marked, letting go throws
@@ -113,8 +116,8 @@ export class TouchControls {
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     }
-    $('[data-e=reset]').addEventListener('pointerup', () => { this.edit = {}; this.layout(); });
-    $('[data-e=done]').addEventListener('pointerup', (e) => { e.preventDefault(); setTimeout(() => this.endEdit(), 60); });
+    $('[data-e=reset]').addEventListener('click', () => { this.edit = {}; this.layout(); });
+    $('[data-e=done]').addEventListener('click', () => this.endEdit());
     window.addEventListener('touchstart', () => { if (game.settings.touch === 'auto' && !this.seenTouch) { this.seenTouch = true; this.refresh(); } }, { passive: true, once: true });
     this.refresh();
   }

@@ -19,6 +19,7 @@ import { Javelins } from '../combat/Javelins.js';
 import { LightPool } from '../world/LightPool.js';
 import { Director } from '../cinema/Director.js';
 import * as scenes from '../cinema/scenes.js';
+import { fastTaps } from '../ui/tap.js';
 import { UI } from '../ui/UI.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { ENEMIES, LEVELS, HEALTH_DROPS } from '../config/gameConfig.js';
@@ -53,6 +54,7 @@ export class Game {
     this.particles = new ParticleManager(this.scene, this.renderer.preset.particles);
     this.fx = new VisualEffects(this.scene);
     this.lights = new LightPool(this.scene, this.renderer.preset.pointLights);
+    fastTaps(this.uiRoot, () => this.audio.unlock());
     this.hud = new GameHUD(this, this.uiRoot);
     this.ui = new UI(this, this.uiRoot);
     this.touch = new TouchControls(this, this.uiRoot);
