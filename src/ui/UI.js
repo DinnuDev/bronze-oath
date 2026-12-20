@@ -46,6 +46,10 @@ export class UI {
     return this.layer.firstElementChild;
   }
   hideAll() { this.layer.innerHTML = ''; this.layer.classList.remove('on'); this.current = null; this.game.touch?.show(this.game.state === 'playing'); }
+  fadeIn() {
+    const f = document.createElement('div'); f.className = 'fade-in'; this.root.appendChild(f);
+    const a = f.animate?.([{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], 600); if (a) a.onfinish = () => f.remove(); setTimeout(() => f.remove(), 800);
+  }
   loading(on) { document.body.classList.toggle('loading', on); }
   note(text) { this.game.hud.toast(text); }
 

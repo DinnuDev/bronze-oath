@@ -153,11 +153,19 @@ export class Game {
     this.audio.setIntensity(0);
   }
 
-  async startLevel(id, fromCheckpoint = false) {
+  async startLevel(id, fromCheckpoint = false, retry = false) {
+    if (this.starting) return; // a second tap on the button must not start it twice
+    this.starting = true;
+    try { await this.enterLevel(id, fromCheckpoint, retry); } finally { this.starting = false; this.ui.loading(false); }
+  }
+  async enterLevel(id, fromCheckpoint, retry) {
     this.audio.unlock();
     this.ui.hideAll();
-    this.ui.loading(true);
+    // coming back to life in the same chapter is instant: a short fade, no loading screen
+    if (this.level.id === id) this.ui.fadeIn(); else this.ui.loading(true);
     await nextFrame();
+    // a fresh start forgets the old checkpoint, which may belong to another chapter
+    if (!fromCheckpoint) this.save.data.progress = { level: id, checkpoint: null, cleared: [] };
     if (this.level.id !== id) { await this.level.load(id); this.onResize(); this.prewarm(); }
     this.audio.setTheme(id);
     this.timers = [];
@@ -170,7 +178,9 @@ export class Game {
     this.player.obj.rotation.y = spot.facing;
     this.camera.follow();
     this.camera.focus = null;
-    this.camera.snapBehind(spot.facing);
+    this.camera.snapBehind(spot.facing); this.camera.pitch = 0.27; this.camera.trauma = 0;
+    this.slowT = 0; this.hitstopT = 0; this.renderer.flash = 0; this.stage = null;
+    this.level.snapAir = true; this.level.cullT = 0; // right scenery, light and haze from the very first frame
     this.camera.smoothTarget.set(0, 0, 0);
     this.camera.curDist = this.camera.dist = this.camera.baseDist;
     this.hud.show();
@@ -179,6 +189,8 @@ export class Game {
     this.save.data.progress.level = id;
     this.ui.loading(false);
     this.state = 'playing';
+    this.input.releaseAll(); this.clock.getDelta();
+    this.touch.show(true); // hidden by the death and title screens
     this.audio.startMusic();
     this.audio.setIntensity(0);
     this.combatCheckT = 0;
@@ -187,14 +199,14 @@ export class Game {
       this.hud.objective(home ? 'Fight your way to the temple court' : words.hold);
       const go = () => { this.player.pos.set(spot.x, 0, spot.z); this.player.facing = spot.facing; this.camera.snapBehind(spot.facing); Director.resume(this); };
       if (this.firstTime(home ? 'prologue' : 'prologue:' + id)) this.director.play(home ? scenes.prologue() : scenes.chapterOpening(this), go);
-      else this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
+      else if (!retry) this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
     } else this.hud.objective(id === 'shores' ? 'Enter the temple court' : this.level.def.words.hold);
   }
 
   restartCheckpoint() {
     this.ui.hideAll();
     this.slowT = 0; this.hitstopT = 0;
-    this.startLevel(this.level.id, true);
+    this.startLevel(this.level.id, true, true);
   }
 
   quitToMenu() {

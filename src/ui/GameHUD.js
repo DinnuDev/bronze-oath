@@ -69,6 +69,7 @@ export class GameHUD {
     this.bossBar(null);
     this.toasts.innerHTML = '';
     this.prompt(null);
+    clearTimeout(this.hintT); this.hintEl.classList.remove('on'); this.zoneEl.classList.remove('show');
     this.hits = this.hitDmg = this.hitT = 0; this.comboEl.classList.remove('on');
     for (const f of this.floats) { f.active = false; f.el.style.opacity = 0; }
     for (const [e] of this.markers) this.removeMarker(e);
