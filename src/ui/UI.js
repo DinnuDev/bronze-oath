@@ -61,7 +61,7 @@ export class UI {
     switch (a) {
       case 'begin': return g.playOpening();
       case 'start':
-        if (g.save.hasSave && (save.levels.shores?.completed || save.progress.checkpoint || save.coins > 0)) return this.confirm('Start a new journey? Your current progress, coins and upgrades will be lost.', async () => { await g.save.reset(); g.player.hp = undefined; g.startLevel('shores'); });
+        if (g.save.hasSave && (Object.keys(save.levels).length || save.progress.checkpoint || save.coins > 0)) return this.confirm('Start a new journey? Your current progress, coins and upgrades will be lost.', async () => { await g.save.reset(); g.player.hp = undefined; g.startLevel('shores'); });
         return g.startLevel('shores');
       case 'continue': {
         const p = save.progress;
@@ -89,6 +89,7 @@ export class UI {
       case 'buy-ability': return this.armoryResult(WeaponManager.buyAbility(save, d.id), 'abilities');
       // settings
       case 'tab-settings': return this.showSettings(d.tab);
+      case 'edit-layout': return g.touch.startEdit(() => this.showSettings('controls'));
       case 'rebind': return this.captureKey(d.action);
       case 'reset-keys': g.input.resetBindings(); g.applySettings(); return this.showSettings('controls');
       case 'reset-save': return this.confirm('Erase all saved progress? This cannot be undone.', async () => { await g.save.reset(); g.player.hp = undefined; g.player.applyStats(g.save.data); this.showSettings('game'); }, () => this.showSettings('game'));
@@ -144,19 +145,18 @@ export class UI {
           ${installable ? '<button class="btn ghost small" data-act="install">Install game</button>' : ''}
         </nav>
       </div>
-      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.2 · offline ready</span></div>`, { cls: 'title-screen' });
+      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.3 · offline ready</span></div>`, { cls: 'title-screen' });
   }
 
   showLevels() {
     const save = this.game.save.data;
     const cards = LEVELS.map((l, i) => {
       const rec = save.levels[l.id];
-      const unlocked = l.available && (i === 0 || save.levels[LEVELS[i - 1].id]?.completed);
-      return `<div class="level-card ${unlocked ? '' : 'locked'}">
+      return `<div class="level-card lv-${l.id}">
         <div class="lnum">${['I', 'II', 'III', 'IV', 'V', 'VI'][i]}</div>
         <div class="linfo"><h3>${esc(l.name)}</h3><p>${esc(l.blurb)}</p>
-        ${rec?.completed ? `<p class="lrec">Best ${fmtTime(rec.bestTime)} · Rank ${rec.bestRank}</p>` : ''}</div>
-        ${unlocked ? `<button class="btn small" data-act="play-level" data-id="${l.id}">${rec?.completed ? 'Replay' : 'Play'}</button>` : `<span class="lock">${l.available ? 'Locked' : 'Coming soon'}</span>`}
+        ${rec?.completed ? `<p class="lrec">${rec.bestTime ? `Best ${fmtTime(rec.bestTime)} · ` : ''}Rank ${rec.bestRank || '–'}</p>` : ''}</div>
+        <button class="btn small" data-act="play-level" data-id="${l.id}">${rec?.completed ? 'Replay' : 'Play'}</button>
       </div>`;
     }).join('');
     this.screen('levels', `<div class="panel wide"><header><h2>The Campaign</h2><button class="btn ghost small" data-act="back">Back</button></header><div class="level-list">${cards}</div></div>`);
@@ -219,6 +219,11 @@ export class UI {
         <div class="set"><label>Look sensitivity</label>${range('sensitivity', 0.3, 2, 0.1)}</div>
         <div class="set"><label>Invert vertical look</label>${check('invertY')}</div>
         <div class="set"><label>Touch controls</label>${sel('touch', [['auto', 'Automatic'], ['on', 'Always on'], ['off', 'Off']])}</div>
+        ${g.touch.enabled ? `<h4 class="sub">Touch buttons</h4>
+        <div class="set"><label>Button size</label>${range('btnSize', 0.8, 1.3, 0.05)}</div>
+        <div class="set"><label>Button opacity</label>${range('btnOpacity', 0.35, 1, 0.05)}</div>
+        <div class="set"><label>Left-handed (swap sides)</label>${check('leftHanded')}</div>
+        <div class="set"><label>Move the buttons</label><button class="btn small ghost" data-act="edit-layout">Edit layout</button></div>` : ''}
         <h4 class="sub">Keyboard</h4>${rows}
         <div class="row"><button class="btn small ghost" data-act="reset-keys">Reset keys</button></div>
         <p class="hint">Mouse: left button attacks, right button blocks, middle button heavy attack, wheel switches weapon. Gamepads are supported.</p>`;
@@ -272,8 +277,8 @@ export class UI {
 
   controlsCheat() {
     const b = this.game.input.bindings, k = (a) => keyName(b[a][0]);
-    if (this.game.input.lastDevice === 'touch') return '<p class="hint">Left thumb: move · Right side: drag to look · Buttons: attack, heavy, block, dodge, jump, wrath</p>';
-    return `<p class="hint">${k('up')}${k('left')}${k('down')}${k('right')} move · Mouse look · LMB/${k('attack')} attack · MMB/${k('heavy')} heavy · RMB/${k('block')} block · ${k('dodge')} dodge · ${k('jump')} jump · ${k('special')} wrath · ${k('interact')} interact · ${k('sprint')} sprint</p>`;
+    if (this.game.input.lastDevice === 'touch') return '<p class="hint">Left thumb moves, full tilt sprints. Drag the other side to look. Hold attack to keep swinging. Move or resize buttons in Settings, under Controls.</p>';
+    return `<p class="hint">${k('up')}${k('left')}${k('down')}${k('right')} move · Mouse look · LMB/${k('attack')} attack · MMB/${k('heavy')} heavy · RMB/${k('block')} block · ${k('dodge')} dodge · ${k('jump')} jump · ${k('special')} wrath · ${k('javelin')} javelin · ${k('interact')} interact · ${k('sprint')} sprint</p>`;
   }
 
   showDeath() {
@@ -283,10 +288,10 @@ export class UI {
 
   showComplete(st) {
     this.lastComplete = st;
-    const save = this.game.save.data;
+    const save = this.game.save.data, cur = Math.max(0, LEVELS.findIndex((l) => l.id === this.game.level.id)), next = LEVELS[cur + 1];
     this.screen('complete', `<div class="panel narrow complete-panel">
       <div class="rank r-${st.rank}">${st.rank}</div>
-      <h2>Shores of Lakon — Victory</h2>
+      <h2>${esc(LEVELS[cur].name)}</h2>
       <div class="stats">
         <div><span>Completion time</span><b>${fmtTime(st.time)}</b></div>
         <div><span>Enemies defeated</span><b>${st.kills}</b></div>
@@ -295,16 +300,16 @@ export class UI {
         <div><span>Drachmae</span><b>${save.coins}</b></div>
       </div>
       <nav class="menu">
-        <button class="btn" disabled title="Chapter II is in development">Next Level — coming soon</button>
-        <button class="btn primary" data-act="armory" data-from="complete">Armory &amp; Upgrades</button>
-        <button class="btn" data-act="play-level" data-id="shores">Replay Level</button>
+        ${next ? `<button class="btn primary" data-act="play-level" data-id="${next.id}">Next: ${esc(next.name)}</button>` : ''}
+        <button class="btn" data-act="armory" data-from="complete">Armory &amp; Upgrades</button>
+        <button class="btn" data-act="play-level" data-id="${LEVELS[cur].id}">Replay Level</button>
         <button class="btn ghost" data-act="menu">Main Menu</button>
       </nav></div>`, { modal: true, cls: 'gold' });
   }
   showCompleteAgain() { this.showComplete(this.lastComplete); }
 
   showStoryCard(level) {
-    const el = this.screen('story', `<div class="story"><div class="chap">Chapter I</div><h2>${esc(level.name)}</h2><p>${esc(level.blurb)}</p><button class="btn ghost small" data-act="skip-story">Begin</button></div>`, { cls: 'pass' });
+    const el = this.screen('story', `<div class="story"><div class="chap">Chapter ${['I', 'II', 'III', 'IV', 'V', 'VI'][LEVELS.indexOf(level)]}</div><h2>${esc(level.name)}</h2><p>${esc(level.blurb)}</p><button class="btn ghost small" data-act="skip-story">Begin</button></div>`, { cls: 'pass' });
     this.game.touch?.show(true);
     clearTimeout(this.storyT);
     this.storyT = setTimeout(() => { if (this.current === 'story') this.hideAll(); }, 4200);

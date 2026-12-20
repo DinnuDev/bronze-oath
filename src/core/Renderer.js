@@ -129,6 +129,7 @@ export class Renderer {
     const pm = new THREE.PMREMGenerator(this.r);
     const rt = pm.fromScene(scene, 0.03);
     pm.dispose(); geo.dispose(); mat.dispose();
+    this.envRT?.dispose(); this.envRT = rt;
     return rt.texture;
   }
 }

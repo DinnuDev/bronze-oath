@@ -46,11 +46,34 @@ export function buildRaider() { const { sk, mesh } = body('raider', 1.9); return
 export function buildBone() { const { sk, mesh } = body('bone', 1.9); return { sk, mesh, ...armHands(sk, 1, 'rusty', null) }; }
 export function buildSentinel() { const { sk, mesh } = body('sentinel', 2.6); return { sk, mesh, ...armHands(sk, 1.32, 'hammer', 'tower') }; }
 export function buildHarpy() { const { sk, mesh } = body('harpy', 2.2); return { sk, mesh, wings: ['L', 'R'].map((s) => ['shoulder', 'elbow', 'hand'].map((b) => sk.bones[b + s])) }; }
-export function buildCyclops() {
-  const { sk, mesh } = body('cyclops', 5);
-  mesh.material = mesh.material.clone();
-  mesh.material.onBeforeCompile = A.chars.cyclops.material.onBeforeCompile; mesh.material.customProgramCacheKey = A.chars.cyclops.material.customProgramCacheKey;
-  return { sk, mesh, ...armHands(sk, 2.75, 'club', null), eye: A.chars.cyclops.meta.eye };
+// the chapter guardians: a body from the cast, resized and re-armed
+const GUARDIANS = {
+  cyclops: { body: 'cyclops', h: 5, arm: 2.75, weapon: 'club' },
+  bullking: { body: 'cyclops', h: 5, arm: 2.75, weapon: 'hammer', tint: 0xb07050, horns: true },
+  colossus: { body: 'statue', h: 2.1, arm: 1.02, weapon: 'spear', shield: 'aspis', scale: 2.35, stone: true },
+  warlord: { body: 'raider', h: 1.9, arm: 1, weapon: 'kopis', shield: 'round', scale: 2.4, tint: 0xffd0b0 },
+  ferryman: { body: 'bone', h: 1.9, arm: 1, weapon: 'spear', scale: 2.5, tint: 0xa8d8c0 },
+  herald: { body: 'sentinel', h: 2.6, arm: 1.32, weapon: 'helios', shield: 'tower', scale: 1.85, tint: 0xfff0c0 },
+};
+export function buildGuardian(kind) {
+  const G = GUARDIANS[kind], src = A.chars[G.body].material, { sk, mesh } = body(G.body, G.h);
+  mesh.material = src.clone(); mesh.material.onBeforeCompile = src.onBeforeCompile; mesh.material.customProgramCacheKey = src.customProgramCacheKey;
+  if (G.stone) { const m = A.mat.marble, o = mesh.material; o.map = m.map; o.roughnessMap = m.roughnessMap; o.metalnessMap = null; o.metalness = 0; o.roughness = 0.8; o.color.setRGB(1.25, 1.2, 1.14); }
+  if (G.tint) mesh.material.color.set(G.tint);
+  const glows = !!mesh.material.emissiveMap; // only the eyes light up where the atlas has an eye mask
+  if (!glows) { mesh.material.emissive = new THREE.Color(0); mesh.material.emissiveIntensity = 0.045; }
+  const arms = armHands(sk, G.arm, G.weapon, G.shield), eye = A.chars[G.body].meta.eye || [0, 0.1, 0.14];
+  if (G.stone) for (const o of [arms.weapon.children[0], arms.shield]) { o.material = o.material.clone(); o.material.map = A.mat.marble.map; o.material.metalnessMap = null; o.material.metalness = 0; o.material.color.setRGB(1.2, 1.15, 1.08); }
+  if (G.stone) arms.weapon.userData.material = arms.weapon.children[0].material;
+  if (G.horns) for (const s of [-1, 1]) {
+    // swept bull horns: a tapering tube bent out, up and forward
+    const c = new THREE.CatmullRomCurve3([[0.12, 0.3, 0.04], [0.42, 0.34, 0.0], [0.72, 0.5, 0.1], [0.8, 0.82, 0.3]].map(([x, y, z]) => new THREE.Vector3(x * s, y, z)));
+    const g = new THREE.TubeGeometry(c, 24, 0.1, 12), p = g.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { const u = Math.floor(i / 13) / 24, o = c.getPointAt(u); v.fromBufferAttribute(p, i).sub(o).multiplyScalar(1 - u * 0.94).add(o); p.setXYZ(i, v.x, v.y, v.z); }
+    g.computeVertexNormals(); const h = new THREE.Mesh(g, A.mat.horn ||= new THREE.MeshStandardMaterial({ color: 0xd8c49c, roughness: 0.42 })); h.castShadow = true; sk.bones.head.add(h);
+  }
+  sk.root.scale.setScalar(G.scale || 1);
+  return { sk, mesh, ...arms, eye, scale: G.scale || 1 };
 }
 
 /** Marble guardian: the hero's body posed on guard, re-surfaced in stone. */

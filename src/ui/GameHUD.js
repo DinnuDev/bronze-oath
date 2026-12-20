@@ -34,7 +34,7 @@ export class GameHUD {
       <div class="hud-fps hidden"></div>
       <div class="hud-world"></div>
       <div class="hud-combo"><b></b><span>hits</span><small></small></div>
-      <div class="hud-hurt"></div><div class="hud-from"><i></i></div>`;
+      <div class="hud-jav"><i></i><i></i><i></i><kbd>G</kbd></div><div class="hud-hint"></div><div class="hud-hurt"></div><div class="hud-from"><i></i></div>`;
     root.appendChild(el);
     const $ = (s) => el.querySelector(s);
     this.hpFill = $('.bar.hp .fill'); this.hpLag = $('.bar.hp .lag'); this.hpVal = $('.bar.hp .val');
@@ -48,6 +48,7 @@ export class GameHUD {
     this.toasts = $('.hud-toasts'); this.fpsEl = $('.hud-fps'); this.world = $('.hud-world');
     $('.pause-btn').addEventListener('click', () => { game.audio.play('ui'); game.pause(); });
     this.comboEl = $('.hud-combo'); this.comboN = $('.hud-combo b'); this.comboDmg = $('.hud-combo small'); this.hurtEl = $('.hud-hurt'); this.fromEl = $('.hud-from');
+    this.javEl = $('.hud-jav'); this.javPips = [...el.querySelectorAll('.hud-jav i')]; this.hintEl = $('.hud-hint');
     this.hits = 0; this.hitDmg = 0; this.hitT = 0;
     this.floats = [];
     for (let i = 0; i < 24; i++) { const f = document.createElement('div'); f.className = 'float'; this.world.appendChild(f); this.floats.push({ el: f, t: 0, life: 0, pos: new THREE.Vector3(), active: false }); }
@@ -85,7 +86,7 @@ export class GameHUD {
     const f = w / max;
     this.wrFill.style.transform = `scaleX(${f})`;
     this.wrBar.classList.toggle('full', f >= 1);
-    this.game.touch?.setSpecialReady(f >= 1);
+    this.game.touch?.setWrath(f);
   }
   flashWrath() { this.wrBar.classList.remove('deny'); void this.wrBar.offsetWidth; this.wrBar.classList.add('deny'); }
   setCoins(n) { this.coinsEl.textContent = n; this.coinsEl.parentElement.animate?.([{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 180); }
@@ -103,7 +104,7 @@ export class GameHUD {
     this.promptEl.classList.toggle('hidden', !text);
     if (text) this.promptText.textContent = text;
     this.promptEl.querySelector('kbd').textContent = this.game.input.lastDevice === 'touch' ? '✋' : (this.game.input.bindings.interact[0] || 'E').replace('Key', '');
-    this.game.touch?.setInteract(!!text);
+    this.game.touch?.setInteract(text);
   }
 
   toast(text, kind = '') {
@@ -138,7 +139,7 @@ export class GameHUD {
     let m = this.markers.get(e);
     if (!m) {
       const el = document.createElement('div'); el.className = 'marker';
-      el.innerHTML = '<div class="mhp"><div class="mname"></div><div class="mbar"><i class="mlag"></i><i class="mfill"></i></div></div><div class="mfin">✦</div><div class="mtel">!</div><div class="mlock"></div>';
+      el.innerHTML = '<div class="mhp"><div class="mname"></div><div class="mbar"><i class="mlag"></i><i class="mfill"></i></div></div><div class="mfin">✦</div><div class="mtel">!</div><div class="mlock"></div><div class="mjav"></div>';
       this.world.appendChild(el);
       m = { el, hpEl: el.querySelector('.mhp'), fill: el.querySelector('.mfill'), lagEl: el.querySelector('.mlag'), lag: e.hp / e.maxHp, hp: -1, shownT: 0, tel: 0 };
       el.querySelector('.mname').textContent = e.def.name;
@@ -156,6 +157,15 @@ export class GameHUD {
   }
   removeMarker(e) { const m = this.markers.get(e); if (m) { m.el.remove(); this.markers.delete(e); } }
 
+  setJavelins(n, max, frac, hot = false) {
+    const key = n * 10 + (hot ? 1 : 0);
+    this.game.touch?.setJavelins(n, frac, hot);
+    if (key === this.javKey) return;
+    this.javKey = key; this.javPips.forEach((p, i) => p.classList.toggle('on', i < n)); this.javEl.classList.toggle('hot', hot);
+    this.javEl.lastElementChild.textContent = (this.game.input.bindings.javelin?.[0] || 'G').replace('Key', '');
+  }
+  denyJavelin() { this.javEl.classList.remove('deny'); void this.javEl.offsetWidth; this.javEl.classList.add('deny'); this.game.audio.play('uiBack'); }
+  hint(text) { this.hintEl.textContent = text; this.hintEl.classList.add('on'); clearTimeout(this.hintT); this.hintT = setTimeout(() => this.hintEl.classList.remove('on'), 7000); }
   /** one blow landed on an enemy */
   combo(dmg) {
     this.hits++; this.hitDmg += dmg; this.hitT = 2.6;
@@ -233,6 +243,7 @@ export class GameHUD {
       const k = Math.max(0.72, Math.min(1.1, 8 / Math.hypot(e.pos.x - cp.x, e.pos.z - cp.z)));
       m.el.style.transform = `translate(${o.x}px, ${o.y}px) scale(${k.toFixed(3)})`;
       m.el.classList.toggle('fin', !!e.finishable);
+      const jav = g.javelins.target === e && e.pos.y > 1.2 && g.javelins.ammo > 0; if (jav !== !!m.jav) { m.jav = jav; m.el.classList.toggle('jav', jav); }
       m.el.classList.toggle('tel', m.tel > 0);
       m.hpEl.style.opacity = m.shownT > 0 ? 1 : 0;
     }

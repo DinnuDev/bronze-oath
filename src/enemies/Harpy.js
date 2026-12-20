@@ -10,9 +10,27 @@ export class Harpy extends Enemy {
 
   spawn(pos, opts = {}) {
     super.spawn(pos, { ...opts, fly: true });
+    this.falling = false; this.vy = 0;
     this.orbitA = Math.random() * Math.PI * 2;
     this.setState(opts.alert ? 'circle' : 'idle');
     return this;
+  }
+
+  /** a javelin in mid-air: wings fold, she falls, and lies open to a finisher */
+  shotDown(dmg, dir) {
+    const g = this.game;
+    this.releaseToken(); this.setGlow(0);
+    this.damage(dmg, dir, false, true);
+    if (!this.alive) return 'killed';
+    this.crash(dir); g.hud.floatText(this.pos, 'Shot down!', 'parry', this.height);
+    return 'stagger';
+  }
+  crash(dir) {
+    const g = this.game;
+    this.releaseToken(); this.setState('stagger'); this.poise = 0; this.falling = true; this.vel.set(0, 0, 0);
+    this.knock.addScaledVector(dir, 4);
+    this.finishable = true; g.hud.marker(this, 'finish');
+    g.audio.play('screech', { at: this.pos, pitch: 0.7 });
   }
 
   think(dt) {
@@ -69,6 +87,8 @@ export class Harpy extends Enemy {
         if (!this.struck && u > 0.45) {
           const r = g.combat.enemyStrike(this, { range: 1.7, arc: 140, dmg: def.dmg, knock: 5 });
           if (r !== 'miss') this.struck = true;
+          // diving into a raised shield breaks her, not you
+          if (r === 'blocked' || r === 'parried') { const dir = new THREE.Vector3(this.pos.x - pl.pos.x, 0, this.pos.z - pl.pos.z).normalize(); g.hud.floatText(this.pos, 'Shield break!', 'parry', this.height); this.crash(dir); break; }
         }
         if (u >= 1) { this.setState('recover'); this.releaseToken(); this.vel.set(0, 0, 0); }
         break;
@@ -89,9 +109,10 @@ export class Harpy extends Enemy {
         if (this.stateT > 0.4) this.setState(this.pos.y < 1.5 ? 'recover' : 'circle');
         break;
       case 'stagger':
-        this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 6);
+        if (this.falling) { this.vy = (this.vy || 0) - 22 * dt; this.pos.y = Math.max(0, this.pos.y + this.vy * dt); if (this.pos.y <= 0) { this.falling = false; this.vy = 0; g.particles.burst('dust', this.pos, 14, { speed: 3 }); g.audio.play('impact', { at: this.pos, vol: 0.5 }); g.camera.shake(0.12); } }
+        else this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 6);
         this.brake(dt, 0.85);
-        if (this.stateT > 1.9 && !this.executing) { this.finishable = false; this.poise = def.poise; this.setState('ascend'); g.hud.removeMarker(this); }
+        if (this.stateT > 2.8 && !this.executing) { this.finishable = false; this.poise = def.poise; this.setState('ascend'); g.hud.removeMarker(this); }
         break;
       case 'executed': this.vel.set(0, 0, 0); this.pos.y += (0 - this.pos.y) * Math.min(1, dt * 8); break;
       default: this.setState('circle');

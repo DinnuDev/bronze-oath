@@ -57,7 +57,7 @@ export function height(x, z) {
 
 export default {
   id: 'shores',
-  name: 'Shores of Lakon',
+  name: 'Shores of Lakon', power: 1, music: 'shores',
   build(game, level) {
     const A = game.assets, M = A.mat, W = game.world, kit = new PropKit(A);
     const q = game.renderer.preset;
@@ -227,7 +227,7 @@ export default {
     W.addCircle(-2.6, -115, 0.8);
     const flameLight = new Emitter(0x7fb8ff, 3, 12, 2); flameLight.position.set(-2.6, 2, -115); group.add(flameLight);
     const checkpoints = [{
-      id: 'shrine', x: -1.2, z: -115, r: 3.4, facing: Math.PI, lit: false, clears: ['e1', 'e2', 'e3'],
+      id: 'shrine', fx: { x: -2.6, z: -115 }, x: -1.2, z: -115, r: 3.4, facing: Math.PI, lit: false, clears: ['e1', 'e2', 'e3'],
       setLit(v) { this.lit = v; flameLight.color.set(v ? 0xffb050 : 0x7fb8ff); flameLight.intensity = v ? 14 : 3; },
     }];
     updaters.push((dt, t) => {

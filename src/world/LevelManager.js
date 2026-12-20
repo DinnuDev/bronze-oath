@@ -5,7 +5,8 @@ import * as THREE from 'three';
 // zone atmosphere, the boss trigger and level completion. No full page reload needed.
 
 const LEVEL_MODULES = {
-  shores: () => import('./levels/shores.js'),
+  shores: () => import('./levels/shores.js').then((m) => m.default),
+  ...Object.fromEntries(['temple', 'valley', 'underworld', 'labyrinth', 'olympus'].map((id) => [id, () => import('./levels/chapters.js').then((m) => m[id])])),
 };
 
 const tmp = new THREE.Vector3();
@@ -30,10 +31,10 @@ export class LevelManager {
   async load(id) {
     const g = this.game;
     this.unload();
-    const mod = await LEVEL_MODULES[id]();
-    this.def = mod.default;
+    this.def = await LEVEL_MODULES[id]();
     this.id = id;
     g.world.clear();
+    this.altarPos = { x: 0, y: 0, z: -239 }; this.curZone = -1;
     const built = this.def.build(g, this);
     Object.assign(this, built);
     g.scene.add(this.group);
@@ -58,12 +59,16 @@ export class LevelManager {
     this.pickups = [];
     if (this.group) {
       g.scene.remove(this.group);
+      // free what this chapter built for itself; geometry that belongs to the asset library stays
+      const shared = new Set(g.assets.geo.values()), gone = new Set();
+      for (const c of [...Object.values(g.assets.chars), ...Object.values(g.assets.gear)]) shared.add(c.geometry);
       this.group.traverse((o) => {
-        if (o.isMesh || o.isInstancedMesh) {
-          // shared (cached) geometry lives in AssetManager; dispose only level-owned geometry
-          if (o.geometry && !o.geometry.userData.shared && !g.assets.geo.has(o.geometry.userData.key)) o.geometry.userData.levelOwned && o.geometry.dispose();
-        }
+        if (o.isInstancedMesh) o.dispose();
+        if (o.isSkinnedMesh) o.skeleton.dispose(); // statues: one bone texture each
+        if (o.isMesh && !o.geometry.userData.shared && !shared.has(o.geometry) && o.geometry !== g.fx.pillarGeo) gone.add(o.geometry);
       });
+      for (const x of gone) x.dispose();
+      this.paveMat = null; this.hzGeo = null;
       this.group = null;
     }
   }
@@ -95,7 +100,7 @@ export class LevelManager {
     // boss
     this.bossState = this.cleared.has('boss') ? 'done' : 'waiting';
     if (this.bossState !== 'done') {
-      g.boss = g.enemies.spawn('cyclops', this.bossDef.pos, { facing: this.bossDef.facing });
+      g.boss = g.enemies.spawn('cyclops', this.bossDef.pos, { facing: this.bossDef.facing, kind: this.bossDef.kind });
     } else g.boss = null;
     this.altarReady = this.bossState === 'done';
     this.updateAltar();
@@ -218,17 +223,17 @@ export class LevelManager {
     h.t += dt;
     const cyc = (h.t + h.offset) % h.period;
     const warn = h.period - 2.2, erupt = h.period - 1.0;
-    if (cyc >= warn && !h.warned) { h.warned = true; h.decal = g.fx.telegraph(h, h.r, 1.2, 0xff7010); }
+    if (cyc >= warn && !h.warned) { h.warned = true; h.decal = g.fx.telegraph(h, h.r, 1.2, h.color || 0xff7010); }
     if (cyc >= erupt && !h.erupted) {
       h.erupted = true; h.hitDone = false;
-      g.audio.play('fire', { at: h });
-      g.particles.burst('fire', tmp.set(h.x, 0.2, h.z), 25, { speed: 5, size: 0.5, spread: h.r * 0.6 });
+      g.audio.play(h.sound || 'fire', { at: h });
+      g.particles.burst(h.fx || 'fire', tmp.set(h.x, 0.2, h.z), 25, { speed: 5, size: 0.5, spread: h.r * 0.6 });
     }
     const on = cyc >= erupt;
     h.pillar.visible = on;
     if (on) {
       const u = (cyc - erupt) / 1.0;
-      h.pillar.scale.set(h.r * (0.6 + u * 0.5), 6 * Math.sin(Math.min(u * 1.5, 1) * Math.PI * 0.5) * (1 - Math.max(0, u - 0.7) / 0.3), h.r * (0.6 + u * 0.5));
+      h.pillar.scale.set(h.r * (0.6 + u * 0.5), 6 * (h.tall || 1) * Math.sin(Math.min(u * 1.5, 1) * Math.PI * 0.5) * (1 - Math.max(0, u - 0.7) / 0.3), h.r * (0.6 + u * 0.5));
       h.light.intensity = 30 * (1 - u);
       if (!h.hitDone && pl.alive && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < h.r + 0.3 && pl.pos.y < 3) {
         h.hitDone = true;

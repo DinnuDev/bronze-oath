@@ -69,7 +69,7 @@ export class CombatSystem {
     if (pl.pos.y > e.pos.y + (e.height || 2) + 0.4) return 'miss';
     const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / (d || 1))));
     if (d > 0.9 && ang > THREE.MathUtils.degToRad(arc) / 2) return 'miss';
-    return pl.receiveHit({ dmg, dir: new THREE.Vector3(dx, 0, dz).normalize(), attacker: e, unblockable, knock, heavy });
+    return pl.receiveHit({ dmg: dmg * (this.game.level.def.power || 1), dir: new THREE.Vector3(dx, 0, dz).normalize(), attacker: e, unblockable, knock, heavy });
   }
 
   /** Area damage to the player (shockwaves, boulders). ring: only hits on the ring band. */
@@ -80,6 +80,6 @@ export class CombatSystem {
     const dx = pl.pos.x - center.x, dz = pl.pos.z - center.z, d = Math.hypot(dx, dz);
     if (ring) { if (Math.abs(d - radius) > ring) return 'miss'; }
     else if (d > radius + pl.radius) return 'miss';
-    return pl.receiveHit({ dmg, dir: new THREE.Vector3(dx, 0, dz).normalize(), attacker, unblockable, knock, heavy: true });
+    return pl.receiveHit({ dmg: dmg * (this.game.level.def.power || 1), dir: new THREE.Vector3(dx, 0, dz).normalize(), attacker, unblockable, knock, heavy: true });
   }
 }

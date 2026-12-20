@@ -17,16 +17,21 @@ export function makeSky(cfg) {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       top: { value: new THREE.Color(cfg.top) }, hor: { value: new THREE.Color(cfg.horizon) }, low: { value: new THREE.Color(cfg.low) },
-      sunDir: { value: cfg.sunDir.clone().normalize() }, sunCol: { value: new THREE.Color(cfg.sun) }, uT: { value: 0 }, cloud: { value: new THREE.Color(cfg.cloud) },
+      sunDir: { value: cfg.sunDir.clone().normalize() }, sunCol: { value: new THREE.Color(cfg.sun) }, uT: { value: 0 }, cloud: { value: new THREE.Color(cfg.cloud) }, stars: { value: cfg.stars || 0 }, disc: { value: cfg.disc ?? 30 },
     },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }',
     fragmentShader: `${NOISE_GLSL}
-      uniform vec3 top, hor, low, sunDir, sunCol, cloud; uniform float uT; varying vec3 vD;
+      uniform vec3 top, hor, low, sunDir, sunCol, cloud; uniform float uT, stars, disc; varying vec3 vD;
       void main(){
         float y = vD.y;
         vec3 c = y > 0.0 ? mix(hor, top, pow(clamp(y,0.0,1.0), 0.55)) : mix(hor, low, pow(clamp(-y,0.0,1.0), 0.4));
         float s = max(dot(vD, sunDir), 0.0);
-        c += sunCol * (pow(s, 900.0) * 30.0 + pow(s, 14.0) * 0.5 + pow(s, 3.0) * 0.18);
+        if (stars > 0.0 && y > 0.02) { // small steady stars, thinning out toward the horizon
+          vec2 sv = vec2(atan(vD.x, vD.z) * 60.0, asin(clamp(y, -1.0, 1.0)) * 60.0); vec2 id = floor(sv); float hs = hash(id);
+          vec2 o = fract(sv) - 0.5 - (vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5) * 0.6;
+          c += vec3(0.8, 0.88, 1.0) * step(0.9, hs) * smoothstep(0.12, 0.0, length(o)) * (0.4 + 0.6 * fract(hs * 57.0)) * stars * smoothstep(0.02, 0.3, y);
+        }
+        c += sunCol * (pow(s, 900.0) * disc + pow(s, 14.0) * 0.5 + pow(s, 3.0) * 0.18);
         if (y > 0.0) {
           vec2 uv = vD.xz / (y + 0.12) * 1.6 + vec2(uT * 0.01, 0.0);
           // two cloud decks: stretched cirrus high up and lit cumulus banks near the horizon
@@ -97,31 +102,52 @@ export function makeOcean(cfg) {
   return new THREE.Mesh(geo, mat);
 }
 
-export function lavaMaterial() {
+export function lavaMaterial(hotA = 0xff7a24, hotB = 0xffcf60, crust = 0x4a2e26) {
+  const L = (c, k) => new THREE.Vector3(...new THREE.Color(c).toArray()).multiplyScalar(k);
   return new THREE.ShaderMaterial({
     fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 }, hA: { value: arguments.length ? L(hotA, 1) : new THREE.Vector3(1.05, 0.2, 0.02) }, hB: { value: arguments.length ? L(hotB, 1.5) : new THREE.Vector3(1.6, 0.62, 0.12) }, cr: { value: arguments.length ? L(crust, 1) : new THREE.Vector3(0.08, 0.03, 0.02) } }]),
     vertexShader: `varying vec2 vW;
 #include <fog_pars_vertex>
 void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
 }`,
     fragmentShader: `${NOISE_GLSL}
-      uniform float uT; varying vec2 vW;
+      uniform float uT; uniform vec3 hA, hB, cr; varying vec2 vW;
       #include <fog_pars_fragment>
       void main(){
         vec2 p = vW * 0.25;
         float n = fbm(p + vec2(uT*0.05, uT*0.08)) ;
         float n2 = fbm(p*2.5 - vec2(uT*0.12, 0.0));
         float crust = smoothstep(0.42, 0.62, n * 0.7 + n2 * 0.5);
-        vec3 hot = mix(vec3(1.05,0.2,0.02), vec3(1.6,0.62,0.12), n2);
-        vec3 col = mix(hot, vec3(0.08,0.03,0.02), crust);
+        vec3 hot = mix(hA, hB, n2);
+        vec3 col = mix(hot, cr, crust);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
+}
+
+/** rolling cloud tops seen from above, for chapters in the sky */
+export function makeCloudSea([low, high], sunDir) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uT: { value: 0 }, lo: { value: new THREE.Color(low) }, hi: { value: new THREE.Color(high) }, sd: { value: sunDir.clone() } },
+    vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `${NOISE_GLSL}
+      uniform float uT; uniform vec3 lo, hi, sd; varying vec3 vW;
+      void main(){ vec2 p = vW.xz * 0.03 + vec2(uT * 0.02, uT * 0.008);
+        float w = fbm(p * 1.4 + 4.0), a = fbm(p + w * 0.9), b = fbm(p + w * 0.9 + sd.xz * 0.07);
+        float lit = clamp(0.5 + (a - b) * 4.5, 0.0, 1.0);
+        vec3 c = mix(lo, hi, clamp(a * 0.9 + lit * 0.45 - 0.15, 0.0, 1.0));
+        float d = length(vW.xz - cameraPosition.xz); c = mix(c, hi, smoothstep(90.0, 420.0, d) * 0.85);
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2), m); mesh.frustumCulled = false; mesh.renderOrder = -8; return mesh;
 }
 
 export function fireWallMaterial() {

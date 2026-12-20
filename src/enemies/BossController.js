@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { Emitter } from '../world/LightPool.js';
 import { Enemy } from './Enemy.js';
-import { ENEMIES } from '../config/gameConfig.js';
-import { buildCyclops } from '../characters/Models.js';
+import { ENEMIES, BOSSES } from '../config/gameConfig.js';
+import { buildGuardian } from '../characters/Models.js';
 import { Animator } from '../characters/Rig.js';
 import { enemyClips } from '../characters/Anims.js';
 
@@ -13,16 +13,18 @@ import { enemyClips } from '../characters/Anims.js';
 const tmp = new THREE.Vector3();
 
 export class Boss extends Enemy {
-  constructor(game) {
+  constructor(game, kind = 'cyclops') {
     // bypass the regular builder
     super(game, 'raider');
     this.obj.remove(this.model.sk.root);
     this.type = 'cyclops';
-    this.def = ENEMIES.cyclops;
-    const m = buildCyclops();
+    const B = this.boss = BOSSES[kind];
+    this.kind = kind; this.def = { ...ENEMIES.cyclops, ...B, title: B.title };
+    const m = buildGuardian(B.body);
     this.model = m;
     this.anim = new Animator(m.sk, enemyClips('cyclops'));
     this.anim.overlay = null;
+    this.anim.params.leg = m.sk.leg * m.scale; // strides match the size of the body
     this.obj.add(m.sk.root);
     this.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.radius = 1.4;
@@ -50,9 +52,9 @@ export class Boss extends Enemy {
     this.rock.visible = false;
     this.projectile = null;
     this.shock = null;
-    this.iris.material.color.set(0xffa040);
+    this.iris.material.color.set(this.boss.glow || 0xffa040); this.eyeLight.color.set(this.boss.glow || 0xff6020);
     this.eyeLight.intensity = 0;
-    this.speedMul = 1;
+    this.speedMul = this.boss.pace || 1;
     return this;
   }
 
@@ -219,27 +221,28 @@ export class Boss extends Enemy {
   phaseShift(p) {
     const g = this.game;
     this.phase = p;
-    this.speedMul = p === 2 ? 1.12 : 1.3;
+    this.speedMul = (p === 2 ? 1.12 : 1.3) * (this.boss.pace ? 1.04 : 1);
     this.setState('phase'); this.phaseBlast = false;
     this.anim.play('roar', 0.2, { restart: true, speed: 1.3 });
     g.audio.play('roar', { at: this.pos, vol: 1.3, pitch: p === 3 ? 0.85 : 1 });
-    this.iris.material.color.set(p === 3 ? 0xff2010 : 0xff6a20);
-    this.eyeLight.color.set(p === 3 ? 0xff2010 : 0xff6a20);
-    g.hud.toast(p === 2 ? 'Argeon grows furious' : 'Argeon calls the dead!', 'boss');
+    this.iris.material.color.set(p === 3 ? this.boss.rage || 0xff2010 : this.boss.glow || 0xff6a20);
+    this.eyeLight.color.set(p === 3 ? this.boss.rage || 0xff2010 : this.boss.glow || 0xff6a20);
+    g.hud.toast(p === 2 ? this.boss.p2 : this.boss.p3, 'boss');
     g.renderer.flash = 0.4;
   }
 
   chooseAttack(d) {
-    const r = Math.random(), p = this.phase;
-    const sm = this.speedMul;
+    const r = Math.random(), p = this.phase, B = this.boss, early = B.early || [];
+    const sm = this.speedMul, wSweep = 0.25 * (B.sweep || 1), wSmash = 0.4 * (B.smash || 1), sweepTo = 0.35 + 0.65 * wSweep / (wSweep + wSmash);
     if (d < 3.8 && r < 0.35) { this.setState('stompWind'); this.anim.play('stompWind', 0.15, { restart: true, speed: sm }); this.game.hud.telegraph(this, 'heavy'); return; }
     if (d < 6.5) {
-      if (r < 0.6) { this.setState('sweepWind'); this.anim.play('hvyA', 0.2, { restart: true, speed: sm, warp: [[0, 0], [0.85, 0.35], [1.01, 0.47], [1.35, 0.73]] }); this.game.hud.telegraph(this, 'normal'); this.game.audio.play('grunt', { at: this.pos, low: true }); }
+      if (r < sweepTo) { this.setState('sweepWind'); this.anim.play('hvyA', 0.2, { restart: true, speed: sm, warp: [[0, 0], [0.85, 0.35], [1.01, 0.47], [1.35, 0.73]] }); this.game.hud.telegraph(this, 'normal'); this.game.audio.play('grunt', { at: this.pos, low: true }); }
       else this.startSmash();
       return;
     }
-    if (p >= 2 && r < 0.45) { this.setState('throwWind'); this.anim.play('throw', 0.2, { restart: true, speed: sm, warp: [[0, 0], [0.8, 0.3], [0.92, 0.4], [1.8, 1.33]] }); return; }
-    if (p >= 2 && r < 0.8) { this.setState('chargeWind'); this.anim.play('roar', 0.15, { restart: true, speed: 1.4 }); this.game.audio.play('roar', { at: this.pos, vol: 0.7, pitch: 1.2 }); this.game.hud.telegraph(this, 'heavy'); return; }
+    const far = Math.random() * (1 + (B.charge || 1));
+    if ((p >= 2 || early.includes('throw')) && far < 1 && r < 0.8) { this.setState('throwWind'); this.anim.play('throw', 0.2, { restart: true, speed: sm, warp: [[0, 0], [0.8, 0.3], [0.92, 0.4], [1.8, 1.33]] }); return; }
+    if ((p >= 2 || early.includes('charge')) && r < 0.8) { this.setState('chargeWind'); this.anim.play('roar', 0.15, { restart: true, speed: 1.4 }); this.game.audio.play('roar', { at: this.pos, vol: 0.7, pitch: 1.2 }); this.game.hud.telegraph(this, 'heavy'); return; }
     if (d < 10) this.startSmash();
     else this.cool = 0.3; // keep closing distance
   }
