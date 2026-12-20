@@ -14,7 +14,7 @@ export class CombatSystem {
     const halfArc = THREE.MathUtils.degToRad(opts.arc) / 2;
     let hits = 0;
     for (const e of g.enemies.list) {
-      if (!e.alive || hitSet.has(e) || e.spawning) continue;
+      if (!e.alive || e.ghost || hitSet.has(e) || e.spawning) continue;
       const dx = e.pos.x - p.x, dz = e.pos.z - p.z;
       const d = Math.hypot(dx, dz);
       if (d > opts.range + e.radius) continue;
@@ -44,7 +44,7 @@ export class CombatSystem {
   playerArea(center, radius, dmg, knock) {
     let hits = 0;
     for (const e of this.game.enemies.list) {
-      if (!e.alive || e.spawning) continue;
+      if (!e.alive || e.ghost || e.spawning || (e.pos.y > 4 && e.fixed)) continue;
       const dx = e.pos.x - center.x, dz = e.pos.z - center.z, d = Math.hypot(dx, dz);
       if (d > radius + e.radius) continue;
       const fall = 1 - Math.min(d / (radius + e.radius), 1) * 0.4;

@@ -14,7 +14,7 @@ export class AssetManager {
   constructor(renderer, preset) {
     this.renderer = renderer;
     this.preset = preset;
-    this.tex = {}; this.mat = {}; this.geo = new Map(); this.chars = {}; this.gear = {}; this.arch = {}; this.rocks = {}; this.tree = {};
+    this.tex = {}; this.mat = {}; this.geo = new Map(); this.chars = {}; this.gear = {}; this.arch = {}; this.rocks = {}; this.tree = {}; this.titans = {};
     this.maxAniso = Math.min(preset.aniso || 4, renderer.capabilities.getMaxAnisotropy());
     this.gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); this.tl = new THREE.TextureLoader();
   }
@@ -43,6 +43,21 @@ export class AssetManager {
     return m;
   }
 
+  /** a giant's body is only fetched with its own chapter, and let go again afterwards */
+  async loadTitan(n) {
+    if (!n || this.titans[n]) return;
+    const one = n === 'wyrm', f = 'titan_' + n, [g, material, meta] = await Promise.all([this.gltf.loadAsync(`${BASE}${f}${!one && this.preset.enemyLod ? '_lo' : ''}.glb`), this.atlas(f, true), one ? null : fetch(`${BASE}${f}.json`).then((r) => r.json())]);
+    const parts = {}; let sk; g.scene.traverse((o) => { if (o.isSkinnedMesh) sk = o; else if (o.isMesh) parts[o.name] = o.geometry; });
+    this.titans[n] = one ? { parts, material } : { meta, material, geometry: sk.geometry, joints: sk.skeleton.bones.map((b) => b.name) };
+  }
+  /** fetch the giants of the other chapters quietly, so the whole game still works offline after the first sitting */
+  async warmTitans(list) { for (const n of list) for (const f of n === 'wyrm' ? ['.glb'] : [this.preset.enemyLod ? '_lo.glb' : '.glb', '.json']) await fetch(`${BASE}titan_${n}${f}`).then((r) => r.arrayBuffer()).catch(() => {}); for (const n of list) for (const t of ['col', 'nor', 'orm', 'emi']) await fetch(`${BASE}titan_${n}_${t}.webp`).then((r) => r.arrayBuffer()).catch(() => {}); }
+  freeTitans(keep) { for (const k of Object.keys(this.titans)) if (k !== keep) this.freeTitan(k); }
+  freeTitan(n) {
+    const t = this.titans[n]; if (!t) return; delete this.titans[n]; const m = t.material;
+    for (const x of [m.map, m.normalMap, m.aoMap, m.emissiveMap, m, ...(t.parts ? Object.values(t.parts) : [t.geometry])]) x?.dispose();
+  }
+
   async build(onStep) {
     const jobs = [];
     const job = (label, p) => jobs.push(p.then(() => { done++; onStep?.(done / jobs.length, label); }));
@@ -59,7 +74,7 @@ export class AssetManager {
         const rig = (geometry) => ({ meta, material, geometry, joints: sk.skeleton.bones.map((b) => b.name) });
         this.chars[n] = rig(sk.geometry);
         if (n === 'hero') { // the marble guardians share the hero's body at background detail
-          let lo = sk; if (file === n) (await this.gltf.loadAsync(`${BASE}hero_lo.glb`)).scene.traverse((o) => { if (o.isSkinnedMesh) lo = o; });
+          let lo = sk; (await this.gltf.loadAsync(`${BASE}statue.glb`)).scene.traverse((o) => { if (o.isSkinnedMesh) lo = o; });
           this.chars.statue = { ...rig(lo.geometry), joints: lo.skeleton.bones.map((b) => b.name) };
         }
       })());

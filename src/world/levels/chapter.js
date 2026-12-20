@@ -4,6 +4,10 @@ import { Emitter } from '../LightPool.js';
 import { makeSky, makeTerrain, terrainMaterial, fireWallMaterial, lavaMaterial, makeCloudSea, PropKit } from '../Environment.js';
 import { WIND } from '../../core/AssetManager.js';
 import { buildStatue } from '../../characters/Models.js';
+import { BOSSES } from '../../config/gameConfig.js';
+import { TRAPS } from '../traps.js';
+import { PUZZLES, stoneDoor } from '../puzzles.js';
+import { vista } from '../Vista.js';
 
 // Builds a whole chapter from a compact description (see chapters.js): walkable rooms on a 1 m grid plus
 // style settings. Walls, colonnades and cliffs are grown along the outline of the rooms, so what you can
@@ -42,23 +46,31 @@ function block(w, h, d, x, y, z, tile, shade = true) {
   return g;
 }
 
+const rectDist = (r, x, z) => Math.hypot(Math.max(r[0] - x, 0, x - r[1]), Math.max(r[2] - z, 0, z - r[3]));
+
 export function makeChapter(C) {
-  const ROOMS = C.rooms, runs = outline(ROOMS);
+  const ROOMS = C.rooms, [cx0, cx1, cz0, cz1] = C.court, giant = BOSSES[C.boss], looming = giant.stand !== undefined, gap = looming ? giant.body.scale * 0.2 : 0;
+  // a giant that rises behind its court needs the edge it leans over to be open
+  const runs = outline(ROOMS).filter((u) => !(looming && u.nz === -1 && u.z0 === cz0));
+  const pit = looming ? [-44, 44, cz0 - 46, cz0 - 1.2] : null, holes = C.holes || [];
   const dist = (x, z) => { let d = Infinity; for (const [x0, x1, z0, z1] of ROOMS) d = Math.min(d, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1))); return d; };
-  const height = (x, z) => {
+  const base = (x, z) => {
     const d = dist(x, z), n = n2(x, z);
+    for (const h of holes) if (x > h[0] - 0.2 && x < h[1] + 0.2 && z > h[2] + 0.3 && z < h[3] - 0.3) return -30;
     if (d < 0.01) return -0.03 + n * 0.02;
+    if (C.height) { const h = C.height(x, z, d, n, smooth); if (h !== undefined) return h; }
     if (C.edge === 'fall') return -smooth(0.9, 4.5, d) * 34 + n * 0.1;
     if (C.edge === 'rise') return smooth(0.6, 9, d) * (C.rise + n * 6) + Math.max(0, d - 9) * 0.35;
     return n * 0.25 * smooth(1, 6, d) + smooth(16, 44, d) * (16 + n * 12);
   };
-  const A0 = C.arena; // z of the boss court's entrance; its layout is the same everywhere, so fights are fair
-  const bossPos = V(0, 0, A0 - 32), altarPos = V(0, 0, A0 - 47);
+  const height = !pit || C.edge === 'fall' ? base : (x, z) => { const k = rectDist(pit, x, z); return base(x, z) * smooth(0, 3, k) - 36 * (1 - smooth(0, 3, k)) * (1 - smooth(cz0 - 1.4, cz0 - 1, z)); };
+  const cx = (cx0 + cx1) / 2, cz = (cz0 + cz1) / 2, bossPos = looming ? V(cx, 0, cz0 - gap) : V(cx, 0, C.boss === 'herald' ? cz0 + 6 : cz - 6), altarPos = V(...(C.altar || [cx, 0, cz - 2]));
 
   return {
+    titan: C.boss, voices: C.voices || [], opening: C.opening, meeting: C.meeting, finale: C.finale,
     id: C.id, name: C.name, power: C.power || 1, music: C.id, film: C.film, ahead: C.ahead, words: C.words, route: C.route,
     build(game, level) {
-      const A = game.assets, M = A.mat, W = game.world, kit = new PropKit(A), q = game.renderer.preset, group = new THREE.Group(), updaters = [], R = rnd(C.seed || 11), P = game.particles;
+      const A = game.assets, M = A.mat, W = game.world, kit = new PropKit(A), q = game.renderer.preset, group = new THREE.Group(), updaters = [], R = rnd(C.seed || 11), P = game.particles, interactables = [], breakables = [], marks = [], puzzles = [];
       const tall = C.wall && C.wall.h > 2 ? C.wall.h : 0;
       W.heightFn = tall ? (x, z) => (dist(x, z) > 0.05 ? tall : 0) : height;
       for (const r of ROOMS) W.addWalk(...r);
@@ -75,11 +87,12 @@ export function makeChapter(C) {
       sun.castShadow = q.shadows; sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
       const sc = sun.shadow.camera; sc.left = sc.bottom = -26; sc.right = sc.top = 26; sc.near = 1; sc.far = 140; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
       group.add(hemi, sun, sun.target);
-      updaters.push(() => { const p = game.stage || game.player.pos; sun.target.position.set(Math.round(p.x), 0, Math.round(p.z)); sun.position.copy(sun.target.position).addScaledVector(SUN, 70); });
+      let wide = false;
+      updaters.push(() => { const p = game.stage || game.player.pos, w = !!(game.boss?.giant && ['intro', 'engage', 'stagger', 'defeat'].includes(game.boss.state)); if (w !== wide) { wide = w; const k = w ? 42 : 26; sc.left = sc.bottom = -k; sc.right = sc.top = k; sc.updateProjectionMatrix(); } sun.target.position.set(Math.round(p.x), 0, Math.round(p.z)); sun.position.copy(sun.target.position).addScaledVector(SUN, 70); });
 
       // ---------------- ground
-      const xs = ROOMS.flatMap((r) => [r[0], r[1]]), zs = ROOMS.flatMap((r) => [r[2], r[3]]), far = C.edge === 'fall' ? 8 : 62;
-      const B = { x0: Math.min(...xs) - far, x1: Math.max(...xs) + far, z0: Math.min(...zs) - far, z1: Math.max(...zs) + far };
+      const xs = ROOMS.flatMap((r) => [r[0], r[1]]), zs = ROOMS.flatMap((r) => [r[2], r[3]]), far = C.edge === 'fall' ? 8 : 58;
+      const B = { x0: Math.min(...xs) - far, x1: Math.max(...xs) + far, z0: Math.min(...zs) - (pit ? Math.max(far, 54) : far), z1: Math.max(...zs) + far };
       const mat = terrainMaterial(A.tex, q.terrainDetail); if (C.groundTint) mat.color.set(C.groundTint);
       group.add(makeTerrain(height, (x, z, h, o) => {
         const d = dist(x, z), steep = smooth(0.5, 2.6, Math.abs(h)), n = n2(x * 2.1, z * 2.1), k = smooth(0, 5, d);
@@ -94,8 +107,9 @@ export function makeChapter(C) {
         const m = new THREE.Mesh(g, (level.paveMat ||= new THREE.MeshStandardMaterial({ map: T.map, normalMap: T.normalMap, roughnessMap: T.orm, vertexColors: true, transparent: true, polygonOffset: true, polygonOffsetFactor: -1 }))); m.material.color.set(C.paveTint || 0xffffff); m.receiveShadow = true; m.renderOrder = -1; group.add(m);
       };
       for (const i of C.pave || []) pave(ROOMS[i][0], ROOMS[i][1], ROOMS[i][2] - 0.2, ROOMS[i][3] + 0.2);
+      for (const [x0, x1, z0, z1] of C.paveExtra || []) pave(x0, x1, z0, z1);
       if (C.below === 'clouds') { const c = makeCloudSea(C.belowColors, SUN); c.position.set(0, -9, -100); group.add(c); updaters.push((dt, t) => { c.material.uniforms.uT.value = t; }); }
-      if (C.below === 'river') { const l = lavaMaterial(...C.belowColors), m = new THREE.Mesh(new THREE.PlaneGeometry(420, 520), l); m.rotation.x = -Math.PI / 2; m.position.set(0, -2.6, -100); group.add(m); updaters.push((dt, t) => { l.uniforms.uT.value = t; }); }
+      if (C.below === 'river') { const l = lavaMaterial(...C.belowColors), m = new THREE.Mesh(new THREE.PlaneGeometry(700, 800), l); m.rotation.x = -Math.PI / 2; m.position.set(0, -2.6, -130); group.add(m); updaters.push((dt, t) => { l.uniforms.uT.value = t; }); }
 
       // ---------------- outline: walls, columns, cliffs
       if (C.wall) {
@@ -125,11 +139,12 @@ export function makeChapter(C) {
         if (beams.length) group.add(kit.scatter('entab', beams.filter(([, , i]) => !items[i].broken && !items[i + 1]?.broken).map(([x, z]) => ({ x, z, y: h + 0.88, sz: step / 7 })), { cell: 40 }));
       }
       const tintMat = (k, c) => { const m = M[k].clone(); m.color.set(c); return m; };
+      const open = C.open || (() => false);
       if (C.cliffs) {
         const cl = { cliffA: [], cliffB: [] }, { step, off, s, sy = 1 } = C.cliffs;
-        for (const u of runs) for (let i = step / 2; i < u.len + step / 2; i += step) {
+        for (const u of runs) if (!open(u)) for (let i = step / 2; i < u.len + step / 2; i += step) {
           const x = (u.nx ? u.x0 + u.nx * off : u.x0 + i), z = (u.nx ? u.z0 + i : u.z0 + u.nz * off);
-          if (dist(x, z) < off - 1.5) continue;
+          if (dist(x, z) < off - 1.5 || (pit && rectDist(pit, x, z) < 10 && C.edge !== 'fall')) continue;
           const k = s * (0.85 + R() * 0.35); cl[R() < 0.6 ? 'cliffA' : 'cliffB'].push({ x, z, y: C.edge === 'fall' ? -3 - k * 2 : Math.max(-0.6, height(x, z) - 4.4 * k), ry: Math.atan2(-u.nx, -u.nz), s: k, sy });
         }
         for (const k in cl) group.add(kit.scatter(k, cl[k], { lib: A.rocks, cell: 30, mat: C.rockTint ? tintMat(k, C.rockTint) : null }));
@@ -139,8 +154,8 @@ export function makeChapter(C) {
       const rock = (x, z, s, y = null) => { const far = s < 0.5 || dist(x, z) > 6; rk[['rockA', 'rockB', 'rockC'][(R() * 3) | 0] + (far ? '_lo' : '')].push({ x, z, y: y ?? Math.min(height(x, z), height(x + s, z), height(x - s, z)) - 0.2 * s, s, ry: R() * 6.28, rx: (R() - 0.5) * 0.3, sy: 0.75 + R() * 0.5 }); };
       if (C.rocks) {
         const { edge, s0, s1, n = 0 } = C.rocks;
-        if (edge) for (const u of runs) for (let i = 0; i <= u.len; i += edge) { const x = (u.nx ? u.x0 : u.x0 + i) + u.nx * (0.9 + R()), z = (u.nx ? u.z0 + i : u.z0) + u.nz * (0.9 + R()); if (dist(x, z) > 0.8) rock(x, z, s0 + R() * (s1 - s0)); }
-        for (let i = 0; i < n * q.foliage; i++) { const x = B.x0 + R() * (B.x1 - B.x0), z = B.z0 + R() * (B.z1 - B.z0), d = dist(x, z); if (d > 3 && d < 30) rock(x, z, 0.6 + R() * 2.4); }
+        if (edge) for (const u of runs) if (!open(u)) for (let i = 0; i <= u.len; i += edge) { const x = (u.nx ? u.x0 : u.x0 + i) + u.nx * (0.9 + R()), z = (u.nx ? u.z0 + i : u.z0) + u.nz * (0.9 + R()); if (dist(x, z) > 0.8) rock(x, z, s0 + R() * (s1 - s0)); }
+        for (let i = 0; i < n * q.foliage; i++) { const x = B.x0 + R() * (B.x1 - B.x0), z = B.z0 + R() * (B.z1 - B.z0), d = dist(x, z); if (d > 3 && d < 30 && !(pit && rectDist(pit, x, z) < 4)) rock(x, z, 0.6 + R() * 2.4); }
       }
       // ---------------- helpers for hand-placed set dressing
       const put = (name, x, z, ry = 0, s = 1, r = 0) => { const p = kit.piece(name); p.position.set(x, 0, z); p.rotation.y = ry; p.scale.setScalar(s); group.add(p); if (r) W.addCircle(x, z, r); return p; };
@@ -153,26 +168,25 @@ export function makeChapter(C) {
         updaters.push((dt, t) => { l.intensity = 9.5 + Math.sin(t * 11 + x) * 1.4; if (Math.random() < 0.55 * q.particles && Math.abs(z - game.camera.cam.position.z) < 45) P.burst(fireFx, V(x, 1.25, z), 1, { size: 0.32, spread: 0.25 }); });
       };
       const trees = (list) => { const tr = list.map(([x, z, s]) => ({ x, z, s, y: height(x, z) - 0.1, ry: R() * 6.28 })); for (const part of ['trunk', 'limbs', 'leaves']) group.add(kit.scatter(part, tr, { lib: A.tree })); };
-      const grass = (n, keep) => { const t = []; for (let i = 0; i < n * q.foliage; i++) { const x = B.x0 + 40 + R() * (B.x1 - B.x0 - 80), z = B.z0 + 40 + R() * (B.z1 - B.z0 - 80), d = dist(x, z); if (d < 12 && keep(x, z, d)) t.push({ x, z, y: height(x, z) - 0.02, s: 0.7 + R(), ry: R() * 6.28 }); } group.add(kit.grass(t)); };
+      const grass = (n, keep) => { const t = []; for (let i = 0; i < n * q.foliage; i++) { const x = B.x0 + 40 + R() * (B.x1 - B.x0 - 80), z = B.z0 + 40 + R() * (B.z1 - B.z0 - 80), d = dist(x, z); if (d < 12 && !(pit && rectDist(pit, x, z) < 3) && keep(x, z, d)) t.push({ x, z, y: height(x, z) - 0.02, s: 0.7 + R(), ry: R() * 6.28 }); } group.add(kit.grass(t)); };
       const glow = (x, y, z, color, i = 10, r = 14) => { const l = new Emitter(color, i, r, 2); l.position.set(x, y, z); group.add(l); return l; };
 
-      // ---------------- boss court: pillars to bait him into, altar behind
-      const great = [[-9, A0 - 18], [9, A0 - 18], [-9, A0 - 38], [9, A0 - 38]].map(([x, z]) => ({ x, z }));
-      colMat(great, 1.0, 9); for (const g of great) W.addCircle(g.x, g.z, 1.25);
-      for (const [x, z] of [[-6, A0 - 4], [6, A0 - 4], [-14, A0 - 50], [14, A0 - 50]]) brazier(x, z);
+      // ---------------- boss court; the altar lies under its floor until the giant is down
       const altarG = new THREE.Group(); altarG.position.copy(altarPos);
       const wreath = kit.laurel(false); wreath.position.y = 2.5; wreath.scale.setScalar(1.6);
       const altarLight = new Emitter(0xffd070, 0, 14, 2); altarLight.position.y = 3;
       altarG.add(kit.piece('altar'), wreath, altarLight); group.add(altarG);
-      W.addBox(-3.4, 3.4, altarPos.z - 3.4, altarPos.z + 3.4, 0.4, false); W.addBox(-1.1, 1.1, altarPos.z - 0.7, altarPos.z + 0.7);
-      const altar = { ready: false, setReady(v) { this.ready = v; wreath.visible = v; altarLight.intensity = v ? 12 : 0; } };
-      updaters.push((dt, t) => { if (altar.ready) { wreath.rotation.y += dt; wreath.position.y = 2.5 + Math.sin(t * 2) * 0.1; if (Math.random() < 0.3) P.burst('gold', V(0, 2.4, altarPos.z), 1, { speed: 1 }); } });
+      const step = W.addBox(altarPos.x - 3.4, altarPos.x + 3.4, altarPos.z - 3.4, altarPos.z + 3.4, 0.4, false), slab = W.addBox(altarPos.x - 1.1, altarPos.x + 1.1, altarPos.z - 0.7, altarPos.z + 0.7);
+      const altar = { ready: false, up: 0, setReady(v) { this.ready = v; step.active = slab.active = v; altarG.visible = v; this.up = 0; altarLight.intensity = v ? 12 : 0; if (v) { const p = game.player.pos; if (Math.abs(p.x - altarPos.x) < 4 && Math.abs(p.z - altarPos.z) < 4) p.z = altarPos.z + 4.6; } } };
+      updaters.push((dt, t) => { if (!altar.ready) return; if (altar.up < 1) { altar.up = Math.min(1, altar.up + dt / 2.2); game.camera.shake(0.03); for (let i = 0; i < 2; i++) P.burst('dust', V(altarPos.x + (Math.random() - 0.5) * 7, 0.1, altarPos.z + (Math.random() - 0.5) * 7), 2, { speed: 3, size: 1 }); } const u = altar.up; altarG.position.y = -(1 - u * u * (3 - 2 * u)) * 3.4; wreath.rotation.y += dt; wreath.position.y = 2.5 + Math.sin(t * 2) * 0.1; if (Math.random() < 0.3) P.burst('gold', V(altarPos.x, 2.4, altarPos.z), 1, { speed: 1 }); });
 
       // ---------------- checkpoint flame
-      const cp = C.checkpoint, fx = { x: cp.x - 2.6, z: cp.z }, fl = new Emitter(0x7fb8ff, 3, 12, 2), cb = kit.brazier();
-      cb.position.set(fx.x, 0, fx.z); cb.scale.setScalar(1.15); fl.position.set(fx.x, 2, fx.z); group.add(cb, fl); W.addCircle(fx.x, fx.z, 0.8);
-      const checkpoints = [{ id: 'shrine', x: cp.x - 1.2, z: cp.z, r: 3.6, facing: cp.facing ?? Math.PI, lit: false, clears: cp.clears, fx, setLit(v) { this.lit = v; fl.color.set(v ? fireColor : 0x7fb8ff); } }];
-      updaters.push((dt, t) => { const on = checkpoints[0].lit; P.burst(on ? fireFx : 'spirit', V(fx.x, 1.5, fx.z), on ? 1 : 0.4, { size: 0.3, spread: 0.2 }); fl.intensity = (on ? 14 : 3) * (0.85 + Math.sin(t * 13) * 0.08 + Math.sin(t * 7.3) * 0.07); });
+      const checkpoints = C.checkpoints.map((cp, i) => {
+        const fx = { x: cp.x - 2.6, z: cp.z }, fl = new Emitter(0x7fb8ff, 3, 12, 2), cb = kit.brazier(); cb.position.set(fx.x, 0, fx.z); cb.scale.setScalar(1.15); fl.position.set(fx.x, 2, fx.z); group.add(cb, fl); W.addCircle(fx.x, fx.z, 0.8);
+        const c = { id: cp.id || (i ? 'door' : 'shrine'), x: cp.x - 1.2, z: cp.z, r: cp.r || (i ? 9 : 5), facing: cp.facing ?? Math.PI, lit: false, clears: cp.clears, fx, setLit(v) { this.lit = v; fl.color.set(v ? fireColor : 0x7fb8ff); } };
+        updaters.push((dt, t) => { if (Math.abs(game.camera.cam.position.z - fx.z) > 60) return; const on = c.lit; P.burst(on ? fireFx : 'spirit', V(fx.x, 1.5, fx.z), on ? 1 : 0.4, { size: 0.3, spread: 0.2 }); fl.intensity = (on ? 14 : 3) * (0.85 + Math.sin(t * 13) * 0.08 + Math.sin(t * 7.3) * 0.07); });
+        return c;
+      });
 
       // ---------------- gates
       const gates = {}, fm = fireWallMaterial();
@@ -183,7 +197,7 @@ export function makeChapter(C) {
       }
 
       // ---------------- things to break, read, open and find
-      const breakables = [], interactables = [], save = () => game.save.data;
+      const save = () => game.save.data;
       for (const [x, z] of C.pots) { const o = kit.amphora(); o.position.set(x, 0, z); o.rotation.y = R() * 6; o.scale.setScalar(0.9 + R() * 0.4); group.add(o); breakables.push({ kind: 'pot', pos: V(x, 0, z), r: 0.4, obj: o, collider: W.addCircle(x, z, 0.35, false) }); }
       for (const [x, z, ry, title, text] of C.steles) {
         const s = kit.stele(); s.position.set(x, 0, z); s.rotation.y = ry; group.add(s); W.addCircle(x, z, 0.6);
@@ -195,8 +209,8 @@ export function makeChapter(C) {
           use() { (save().opened ||= []).push(this.id); c.userData.lid.rotation.x = -1.6; level.dropLoot({ x: x + Math.sin(ry), z: z + Math.cos(ry) }, 26, 1); game.audio.play('laurel', { vol: 0.5 }); game.save.save(); },
           refresh() { c.userData.lid.rotation.x = save().opened?.includes(this.id) ? -1.6 : 0; } });
       });
-      interactables.push({ x: 0, z: altarPos.z + 2, r: 3, prompt: 'Swear the Bronze Oath', enabled: () => altar.ready, use: () => game.completeLevel() });
-      const laurels = C.laurels.map(([x, z], i) => ({ id: `${C.id}:l${i + 1}`, x, z, y: 1.2 }));
+      interactables.push({ x: altarPos.x, z: altarPos.z + 2, r: 3, prompt: 'Swear the Bronze Oath', enabled: () => altar.ready, use: () => game.completeLevel() });
+      const laurels = C.laurels.map(([x, z, y = 1.2], i) => ({ id: `${C.id}:l${i + 1}`, x, z, y }));
       for (const l of laurels) { l.obj = kit.laurel(true); l.obj.position.set(l.x, l.y, l.z); group.add(l.obj); }
 
       // ---------------- hazards
@@ -208,15 +222,18 @@ export function makeChapter(C) {
         hazards.push({ x, z, y: 0, r: 1.6, period: hz.period || 4.6, offset: off, t: 0, pillar, light, color: hz.color, fx: hz.fx, tall: hz.tall || 1, sound: hz.sound });
       }
 
-      C.decor?.({ game, group, kit, A, M, W, R, q, put, rock, statue, brazier, trees, grass, glow, pave, height, dist, runs, updaters, P, columns: colMat, V, THREE });
+      const figure = (k) => { const st = buildStatue(statueMat); st.root.scale.setScalar(k); st.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return st.root; };
+      const ctx = { C, game, level, group, kit, A, M, W, R, q, put, rock, statue, figure, statueMat, brazier, trees, grass, glow, pave, height, dist, runs, updaters, P, columns: colMat, V, THREE, block, smooth, n2, interactables, breakables, marks, puzzles, hazards, court: { x0: cx0, x1: cx1, z0: cz0, z1: cz1 }, sun: SUN };
+      ctx.door = (...a) => stoneDoor(ctx, ...a); ctx.vista = vista(ctx); level.great = [];
+      C.decor?.(ctx); C.puzzle?.(ctx, PUZZLES); C.traps?.(ctx, TRAPS);
       const lib = { lib: A.rocks, cell: 45 };
       for (const k in rk) group.add(kit.scatter(k, rk[k], { ...lib, shadow: !k.endsWith('_lo'), mat: C.rockTint ? tintMat(k.slice(0, 5), C.rockTint) : null }));
 
       level.altar = altar;
       return {
-        group, updaters, gates, breakables, interactables, laurels, hazards, encounters: C.encounters.map((e) => ({ ...e })), checkpoints, altarPos,
-        bossDef: { pos: bossPos, facing: 0, kind: C.boss, trigger: (p) => p.z < A0 - 8 && Math.abs(p.x) < 21, lock: [C.gates[C.gates.length - 1][0]], adds: C.adds.map(([type, x, dz]) => ({ type, x, z: A0 + dz })) },
-        zones: C.zones, start: { x: 0, z: 5, facing: Math.PI }, menuShot: { center: V(0, 0, 4), radius: 6.5, height: 1.2 },
+        group, updaters, gates, breakables, interactables, laurels, hazards, marks, puzzles, encounters: C.encounters.map((e) => ({ ...e })), checkpoints, altarPos,
+        bossDef: { pos: bossPos, facing: 0, kind: C.boss, guard: C.guard, arena: { x0: cx0, x1: cx1, z0: cz0, z1: cz1 }, trigger: (p) => p.z < cz1 - (C.wakeAt || 9) && p.z > cz0 && p.x > cx0 && p.x < cx1, lock: [C.gates[C.gates.length - 1][0]], adds: [] },
+        zones: C.zones, start: { x: 0, z: 5, facing: Math.PI }, menuShot: C.menuShot || { center: V(0, 0, 4), radius: 6.5, height: 1.2 },
       };
     },
   };

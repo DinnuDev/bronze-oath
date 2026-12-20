@@ -139,3 +139,6 @@ kbd { display: inline-grid; place-content: center; min-width: 28px; height: 28px
 
 .marker .mlock { display: none; position: absolute; left: 0; top: 44px; width: 18px; height: 18px; transform: translate(-50%, 0) rotate(45deg); border: 2px solid #ffd27a; box-shadow: 0 0 10px #ff9a30, inset 0 0 6px #ff9a30; }
 .marker.lock .mlock { display: block; }
+
+.hud-say { position: absolute; left: 50%; bottom: 21cqh; transform: translate(-50%, 8px); max-width: 56cqw; padding: 8px 18px 9px; text-align: center; font-size: 18px; line-height: 1.35; color: var(--ink); background: radial-gradient(closest-side, rgba(10,5,2,.78), rgba(10,5,2,0)); text-shadow: 0 1px 4px #000, 0 0 12px #000; opacity: 0; transition: opacity .35s, transform .35s; } .hud-say.on { opacity: 1; transform: translate(-50%, 0); } .hud-say b { display: block; font-size: 13px; letter-spacing: .12em; color: var(--gold); font-weight: 600; }
+.hud-hint.on ~ .hud-say.on { opacity: 1; }

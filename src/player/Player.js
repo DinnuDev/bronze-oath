@@ -118,7 +118,7 @@ export class Player {
       if (input.down('lock')) { this.lockHeld = (this.lockHeld || 0) + dt; if (this.lockHeld > 0.45 && this.lockTarget) { this.setLock(null); jav.choiceT = 0; g.hud.toast('Target released'); } }
       if (input.pressed('targetPrev')) jav.cycle(-1); if (input.pressed('targetNext')) jav.cycle(1);
     }
-    if (this.lockTarget && (!this.lockTarget.alive || Math.hypot(this.lockTarget.pos.x - this.pos.x, this.lockTarget.pos.z - this.pos.z) > 25)) this.setLock(this.alive ? this.pickTarget(10, 3.2, this.lockTarget) : null);
+    if (this.lockTarget && (!this.lockTarget.alive || Math.hypot(this.lockTarget.pos.x - this.pos.x, this.lockTarget.pos.z - this.pos.z) > (this.lockTarget.fixed ? 44 : 25))) this.setLock(this.alive ? this.pickTarget(10, 3.2, this.lockTarget) : null);
     const want = (a) => { if (this.buffer === a) { this.buffer = null; return true; } return false; };
     const blockHeld = this.alive && g.inputEnabled && input.down('block');
     const S = this.state;
@@ -247,7 +247,7 @@ export class Player {
     const md = this.moveDir, pref = md && md.mag > 0.25 ? Math.atan2(md.x, md.z) : this.facing;
     let best = null, bs = Infinity;
     for (const e of this.game.enemies.list) {
-      if (!e.alive || e.spawning || e === exclude || e.state === 'dormant' || e.pos.y > this.pos.y + 2.4) continue;
+      if (!e.alive || e.ghost || e.spawning || e === exclude || e.state === 'dormant' || e.pos.y > this.pos.y + 2.4) continue;
       const dx = e.pos.x - this.pos.x, dz = e.pos.z - this.pos.z, d = Math.hypot(dx, dz) - e.radius;
       if (d > range) continue;
       const a = Math.abs(angleDiff(pref, Math.atan2(dx, dz)));

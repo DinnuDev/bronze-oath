@@ -20,9 +20,10 @@ import { LightPool } from '../world/LightPool.js';
 import { Director } from '../cinema/Director.js';
 import * as scenes from '../cinema/scenes.js';
 import { fastTaps } from '../ui/tap.js';
+import { Companion } from '../story/Companion.js';
 import { UI } from '../ui/UI.js';
 import { TouchControls } from '../ui/TouchControls.js';
-import { ENEMIES, LEVELS, HEALTH_DROPS } from '../config/gameConfig.js';
+import { ENEMIES, BOSSES, LEVELS, HEALTH_DROPS } from '../config/gameConfig.js';
 
 export class Game {
   constructor(canvas, uiRoot) {
@@ -66,7 +67,7 @@ export class Game {
     this.javelins = new Javelins(this);
     this.player = new Player(this);
     this.scene.add(this.player.obj);
-    this.player.applyStats(this.save.data);
+    this.player.applyStats(this.save.data); this.companion = new Companion(this);
     this.level = new LevelManager(this);
     await this.level.load('shores');
     this.audio.prepare('shores'); // composes in the background while the rest loads
@@ -100,7 +101,7 @@ export class Game {
   prewarm() {
     const cam = this.camera.cam, undo = [];
     for (const [type, n] of [['raider', 6], ['bone', 7], ['sentinel', 2], ['harpy', 3]]) for (let i = 0; i < n; i++) this.enemies.spawn(type, { x: i, z: -2 }, { facing: 0 });
-    this.enemies.spawn('cyclops', { x: 0, z: -8 }, { facing: 0, kind: this.level.bossDef.kind });
+    const bd = this.level.bossDef; if (BOSSES[bd.kind].giant) { const t = this.enemies.spawnTitan(bd.kind, bd.pos, { arena: bd.arena }); t.update(0.016); } else this.enemies.spawn('cyclops', { x: 0, z: -8 }, { facing: 0, kind: bd.kind });
     for (const k of ['coin', 'health', 'wrath']) this.level.spawnPickup(k, { x: 0, z: 0 }, 0);
     const show = (o) => { const c = [o, o.visible, o.frustumCulled, o.layers.mask]; undo.push(c); o.visible = true; o.frustumCulled = false; o.layers.mask = 1; };
     this.scene.traverse(show);
@@ -168,7 +169,10 @@ export class Game {
     await nextFrame();
     // a fresh start forgets the old checkpoint, which may belong to another chapter
     if (!fromCheckpoint) this.save.data.progress = { level: id, checkpoint: null, cleared: [] };
-    if (this.level.id !== id) { await this.level.load(id); this.onResize(); this.prewarm(); }
+    if (this.level.id !== id) {
+      try { await this.level.load(id); } catch (e) { console.warn(e); this.ui.loading(false); this.quitToMenu(); this.ui.note('This chapter has to be downloaded once. Connect and try again.'); return; }
+      this.onResize(); this.prewarm();
+    }
     this.audio.setTheme(id);
     this.timers = [];
     const spot = this.level.begin(fromCheckpoint);
@@ -196,13 +200,14 @@ export class Game {
     this.audio.startMusic();
     this.audio.setIntensity(0);
     this.combatCheckT = 0;
+    if (!this.warmed && navigator.serviceWorker?.controller) { this.warmed = true; setTimeout(() => this.assets.warmTitans(Object.keys(BOSSES).filter((k) => BOSSES[k].giant)), 15000); }
     if (!fromCheckpoint || !this.level.activeCheckpoint) {
-      const home = id === 'shores', words = this.level.def.words;
+      const home = false, words = this.level.def.words;
       this.hud.objective(home ? 'Fight your way to the temple court' : words.hold);
       const go = () => { this.player.pos.set(spot.x, 0, spot.z); this.player.facing = spot.facing; this.camera.snapBehind(spot.facing); Director.resume(this); };
-      if (this.firstTime(home ? 'prologue' : 'prologue:' + id)) this.director.play(home ? scenes.prologue() : scenes.chapterOpening(this), go);
+      if (this.firstTime(home ? 'prologue' : 'prologue:' + id)) this.director.play(scenes.chapterOpening(this), go);
       else if (!retry) this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
-    } else this.hud.objective(id === 'shores' ? 'Enter the temple court' : this.level.def.words.hold);
+    } else this.hud.objective(this.level.def.words.hold);
   }
 
   restartCheckpoint() {
@@ -248,7 +253,7 @@ export class Game {
   }
 
   onEnemyKilled(e, execution) {
-    const def = ENEMIES[e.type];
+    const def = ENEMIES[e.type]; if (!def) return;
     if (this.level.stats) this.level.stats.kills++;
     this.save.data.stats.kills++;
     if (e.type === 'cyclops') return;
@@ -300,6 +305,11 @@ export class Game {
   }
 
   onBossDefeated(boss) {
+    if (this.level.guarding && !boss.giant) { // only the guard: what he was guarding has heard
+      this.hud.bossBar(null); this.camera.focus = null; this.camera.shake(0.6); this.slowmo(0.3, 1); for (const e of this.enemies.list) if (e.alive && e !== boss) e.damage(999);
+      this.level.dropHealth(boss.pos, 'bossFall'); this.level.dropLoot(boss.pos, 20); this.hud.objective(''); this.hud.toast(boss.def.short + ' has fallen', 'laurel'); this.audio.setIntensity(0);
+      this.after(4.5, () => { if (this.player.alive && this.state === 'playing') this.level.callGiant(); }); return;
+    }
     this.hud.bossBar(null);
     this.camera.focus = null;
     this.slowmo(0.3, 1.2);
@@ -363,7 +373,7 @@ export class Game {
       this.player.update(dt, this.input);
       this.enemies.update(dt);
       this.javelins.update(dt);
-      this.level.update(dt);
+      this.level.update(dt); this.companion.update(dt);
       this.particles.update(dt);
       this.fx.update(dt);
       this.lights.update(realDt, this.camera.cam.position);
@@ -390,7 +400,7 @@ export class Game {
       this.player.update(dt, this.input);
       this.enemies.update(dt);
       this.javelins.update(dt);
-      this.level.update(dt);
+      this.level.update(dt); this.companion.update(dt);
       this.particles.update(dt);
       this.fx.update(dt);
       this.lights.update(dt, this.camera.cam.position);

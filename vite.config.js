@@ -23,7 +23,7 @@ function precacheManifest() {
       walk(dist);
       const sha = (f) => createHash('sha1').update(readFileSync(join(dist, f))).digest('hex').slice(0, 12);
       const now = {}, lazy = {};
-      for (const f of files.sort()) if (f !== 'sw.js') ((f.startsWith('music/') && !f.startsWith('music/shores')) ? lazy : now)['./' + f] = sha(f);
+      for (const f of files.sort()) if (f !== 'sw.js') ((f.startsWith('music/') && !f.startsWith('music/shores')) || (f.startsWith('models/titan_') && !f.startsWith('models/titan_oreios')) ? lazy : now)['./' + f] = sha(f);
       now['./'] = now['./index.html'];
       const swPath = join(dist, 'sw.js'), hash = createHash('sha1').update(JSON.stringify([now, lazy])).update(readFileSync(swPath)).digest('hex').slice(0, 10);
       const sw = readFileSync(swPath, 'utf8').replace('const FILES = {}; const LAZY = {};', `const FILES = ${JSON.stringify(now)}; const LAZY = ${JSON.stringify(lazy)};`).replace('__BUILD_HASH__', hash);

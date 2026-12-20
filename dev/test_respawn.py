@@ -22,9 +22,9 @@ async def main():
                 await ev(f'frames({n});shoot()');await pg.wait_for_timeout(120);await shoot(f'/tmp/D_{name}_{k}.png')
                 if k in(0,3): print('  ',n,await ev(ST))
         await case('start',"p.pos.set(0,0,-30);frames(30)")
-        await case('shrine',"p.pos.set(-.5,0,-113.5);frames(5);g.director.active&&g.director.skip();frames(20);p.pos.set(0,0,-150);frames(40)")
-        await case('boss',"p.pos.set(-.5,0,-113.5);frames(5);g.director.active&&g.director.skip();for(const e of g.level.encounters){e.cleared=true;e.active=false}clr();p.pos.set(0,0,-196);frames(5);g.director.active&&g.director.skip();frames(120)")
-        await case('maze',"p.pos.set(22,0,-40);frames(40)",'labyrinth')
+        await case('shrine',"p.pos.set(1.8,0,-142);frames(5);g.director.active&&g.director.skip();frames(20);p.pos.set(0,0,-180);frames(40)")
+        await case('boss',"p.pos.set(1.8,0,-142);frames(5);g.director.active&&g.director.skip();for(const e of g.level.encounters){e.cleared=true;e.active=false}clr();p.pos.set(0,0,-234);frames(5);g.director.active&&g.director.skip();frames(120)")
+        await case('maze',"p.pos.set(30,0,-60);frames(40)",'labyrinth')
         # real fingers: walk right after rising, double-tap the button, continue from the title, die repeatedly
         cd=await c.new_cdp_session(pg)
         async def walk(tag):
@@ -33,6 +33,6 @@ async def main():
         KILL="(()=>{const g=game,p=g.player;p.iframes=0;p.state='loco';p.receiveHit({dmg:9999,dir:new p.pos.constructor(0,0,1),unblockable:true});for(let i=0;i<600&&g.state!=='dead';i++)frames(1);return g.state})()"
         for i in range(5):
             await ev(KILL);r=await ev("(()=>{const r=document.querySelector('[data-act=retry]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");await pg.touchscreen.tap(*r);await pg.touchscreen.tap(*r);await pg.wait_for_timeout(300);await ev('frames(3)');await walk('again %d'%i)
-        await ev("game.level.checkpoints[0];game.player.pos.set(-.2,0,-116);frames(5);game.director.active&&game.director.skip();frames(5);game.pause();game.quitToMenu()");print('menu',await ev('[game.ui.current,JSON.stringify(game.save.data.progress)]'));await pg.tap('[data-act=continue]');print('tapped',await ev('[game.ui.current,game.state,!!game.starting,JSON.stringify(game.save.data.progress)]'));await pg.wait_for_function("game.state==='playing'",timeout=15000);await ev('frames(3)');await walk('continue')
+        await ev("game.level.checkpoints[0];game.player.pos.set(1,0,-190);frames(5);game.director.active&&game.director.skip();frames(5);game.pause();game.quitToMenu()");print('menu',await ev('[game.ui.current,JSON.stringify(game.save.data.progress)]'));await pg.tap('[data-act=continue]');print('tapped',await ev('[game.ui.current,game.state,!!game.starting,JSON.stringify(game.save.data.progress)]'));await pg.wait_for_function("game.state==='playing'",timeout=15000);await ev('frames(3)');await walk('continue')
         print(L);await b.close()
 asyncio.run(main())

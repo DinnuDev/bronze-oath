@@ -34,7 +34,7 @@ export class GameHUD {
       <div class="hud-fps hidden"></div>
       <div class="hud-world"></div>
       <div class="hud-combo"><b></b><span>hits</span><small></small></div>
-      <div class="hud-jav"><i></i><i></i><i></i><kbd>G</kbd></div><div class="hud-hint"></div><div class="hud-hurt"></div><div class="hud-from"><i></i></div>`;
+      <div class="hud-jav"><i></i><i></i><i></i><kbd>G</kbd></div><div class="hud-say"><b></b><span></span></div><div class="hud-hint"></div><div class="hud-hurt"></div><div class="hud-from"><i></i></div>`;
     root.appendChild(el);
     const $ = (s) => el.querySelector(s);
     this.hpFill = $('.bar.hp .fill'); this.hpLag = $('.bar.hp .lag'); this.hpVal = $('.bar.hp .val');
@@ -69,7 +69,7 @@ export class GameHUD {
     this.bossBar(null);
     this.toasts.innerHTML = '';
     this.prompt(null);
-    clearTimeout(this.hintT); this.hintEl.classList.remove('on'); this.zoneEl.classList.remove('show');
+    clearTimeout(this.hintT); this.hintEl.classList.remove('on'); clearTimeout(this.sayT); this.sayEl?.classList.remove('on'); this.zoneEl.classList.remove('show');
     this.hits = this.hitDmg = this.hitT = 0; this.comboEl.classList.remove('on');
     for (const f of this.floats) { f.active = false; f.el.style.opacity = 0; }
     for (const [e] of this.markers) this.removeMarker(e);
@@ -165,6 +165,8 @@ export class GameHUD {
     this.javKey = key; this.javPips.forEach((p, i) => p.classList.toggle('on', i < n)); this.javEl.classList.toggle('hot', hot);
     this.javEl.lastElementChild.textContent = (this.game.input.bindings.javelin?.[0] || 'G').replace('Key', '');
   }
+  /** someone speaks while the game goes on */
+  say(who, text, sec) { const e = this.sayEl ||= this.el.querySelector('.hud-say'); e.firstChild.textContent = who; e.lastChild.textContent = text; e.classList.add('on'); clearTimeout(this.sayT); this.sayT = setTimeout(() => e.classList.remove('on'), sec * 1000); }
   denyJavelin() { this.javEl.classList.remove('deny'); void this.javEl.offsetWidth; this.javEl.classList.add('deny'); this.game.audio.play('uiBack'); }
   hint(text) { this.hintEl.textContent = text; this.hintEl.classList.add('on'); clearTimeout(this.hintT); this.hintT = setTimeout(() => this.hintEl.classList.remove('on'), 7000); }
   /** one blow landed on an enemy */

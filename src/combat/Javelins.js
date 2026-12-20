@@ -17,12 +17,12 @@ export class Javelins {
   /** everyone who can be chosen right now, left to right as seen on screen */
   candidates() {
     const g = this.game, p = g.player, yaw = g.camera.yaw + Math.PI, out = [];
-    for (const e of g.enemies.list) {
-      if (!e.alive || e.spawning || e.state === 'dormant' || e.executing) continue;
+    for (const e of g.level.marks?.length ? [...g.enemies.list, ...g.level.marks] : g.enemies.list) {
+      if (!e.alive || e.ghost || e.spawning || e.state === 'dormant' || e.executing) continue;
       const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, dist = Math.hypot(dx, dz);
-      if (dist > JAVELIN.range) continue;
+      if (dist > JAVELIN.range + (e.fixed ? 16 : 0)) continue;
       let a = (Math.atan2(dx, dz) - yaw) % (Math.PI * 2); if (a > Math.PI) a -= Math.PI * 2; if (a < -Math.PI) a += Math.PI * 2;
-      out.push({ e, a, dist, up: e.def.flying && e.pos.y > 1.2 });
+      out.push({ e, a, dist, up: e.def.flying && e.pos.y > 1.2 && !e.mark });
     }
     return out.sort((x, y) => y.a - x.a); // a positive angle lies to the left of the camera's line
   }
@@ -71,14 +71,14 @@ export class Javelins {
       if (!j.live) continue;
       j.t += dt;
       const e = j.target;
-      if (e && e.alive) { this.aimAt(e, t).sub(j.m.position); if (t.length() < JAVELIN.speed * dt + 0.5 + (e.type === 'cyclops' ? 1 : 0)) { this.strike(j, e); continue; } d.copy(t).setLength(JAVELIN.speed); j.vel.lerp(d, 1 - Math.exp(-dt * 16)).setLength(JAVELIN.speed); }
+      if (e && e.alive) { this.aimAt(e, t).sub(j.m.position); if (t.length() < JAVELIN.speed * dt + 0.5 + (e.type === 'cyclops' ? 1 : e.fixed ? e.radius * 0.6 : 0)) { this.strike(j, e); continue; } d.copy(t).setLength(JAVELIN.speed); j.vel.lerp(d, 1 - Math.exp(-dt * 16)).setLength(JAVELIN.speed); }
       else j.vel.y -= 9 * dt;
       j.m.position.addScaledVector(j.vel, dt);
       j.m.lookAt(t.copy(j.m.position).add(j.vel));
       if (Math.random() < 0.8) g.particles.burst('gold', j.m.position, 1, { speed: 0.4, size: 0.05 });
       const p = j.m.position, rock = p.y < 5 && g.world.hitsObstacle(p.x, p.z, 0);
       if (p.y < 0.35 || (rock && !rock.wall && !(e && e.alive && e.pos.y > 1.2))) { j.live = false; j.stuck = 2.5; g.audio.play('clang', { at: p, vol: 0.35, pitch: 1.4 }); g.particles.burst('dust', p, 6, { speed: 2 }); }
-      else if (j.t > 2) { j.live = false; j.m.visible = false; }
+      else if (j.t > 2.6) { j.live = false; j.m.visible = false; }
     }
   }
 
