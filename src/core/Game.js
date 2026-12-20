@@ -15,6 +15,7 @@ import { CameraController } from '../camera/CameraController.js';
 import { ParticleManager } from '../effects/ParticleManager.js';
 import { VisualEffects } from '../effects/VisualEffects.js';
 import { GameHUD } from '../ui/GameHUD.js';
+import { Javelins } from '../combat/Javelins.js';
 import { LightPool } from '../world/LightPool.js';
 import { Director } from '../cinema/Director.js';
 import * as scenes from '../cinema/scenes.js';
@@ -60,11 +61,13 @@ export class Game {
     this.enemies = new EnemyManager(this);
     progress(0.75, 'Raising the temple…');
     await nextFrame();
+    this.javelins = new Javelins(this);
     this.player = new Player(this);
     this.scene.add(this.player.obj);
     this.player.applyStats(this.save.data);
     this.level = new LevelManager(this);
     await this.level.load('shores');
+    this.audio.prepare('shores'); // composes in the background while the rest loads
     progress(0.92, 'Calling the tide…');
     await nextFrame();
     this.setupMenuScene();
@@ -92,6 +95,7 @@ export class Game {
   prewarm() {
     const cam = this.camera.cam, undo = [];
     for (const [type, n] of [['raider', 6], ['bone', 7], ['sentinel', 2], ['harpy', 3]]) for (let i = 0; i < n; i++) this.enemies.spawn(type, { x: i, z: -2 }, { facing: 0 });
+    this.enemies.spawn('cyclops', { x: 0, z: -8 }, { facing: 0, kind: this.level.bossDef.kind });
     for (const k of ['coin', 'health', 'wrath']) this.level.spawnPickup(k, { x: 0, z: 0 }, 0);
     const show = (o) => { const c = [o, o.visible, o.frustumCulled, o.layers.mask]; undo.push(c); o.visible = true; o.frustumCulled = false; o.layers.mask = 1; };
     this.scene.traverse(show);
@@ -151,12 +155,13 @@ export class Game {
     this.ui.hideAll();
     this.ui.loading(true);
     await nextFrame();
-    if (this.level.id !== id) await this.level.load(id);
+    if (this.level.id !== id) { await this.level.load(id); this.onResize(); this.prewarm(); }
+    this.audio.setTheme(id);
     this.timers = [];
     const spot = this.level.begin(fromCheckpoint);
     this.player.hp = undefined; this.player.wrath = 0;
     this.player.applyStats(this.save.data);
-    this.player.reset();
+    this.player.reset(); this.javelins.reset();
     this.player.pos.set(spot.x, 0, spot.z);
     this.player.facing = spot.facing;
     this.player.obj.rotation.y = spot.facing;
@@ -175,11 +180,12 @@ export class Game {
     this.audio.setIntensity(0);
     this.combatCheckT = 0;
     if (!fromCheckpoint || !this.level.activeCheckpoint) {
-      this.hud.objective('Fight your way to the temple court');
+      const home = id === 'shores', words = this.level.def.words;
+      this.hud.objective(home ? 'Fight your way to the temple court' : words.hold);
       const go = () => { this.player.pos.set(spot.x, 0, spot.z); this.player.facing = spot.facing; this.camera.snapBehind(spot.facing); Director.resume(this); };
-      if (this.firstTime('prologue')) this.director.play(scenes.prologue(), go);
+      if (this.firstTime(home ? 'prologue' : 'prologue:' + id)) this.director.play(home ? scenes.prologue() : scenes.chapterOpening(this), go);
       else this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
-    } else this.hud.objective('Enter the temple court');
+    } else this.hud.objective(id === 'shores' ? 'Enter the temple court' : this.level.def.words.hold);
   }
 
   restartCheckpoint() {
@@ -259,19 +265,19 @@ export class Game {
   }
 
   checkpointScene() {
-    if (this.state !== 'playing' || this.enemies.anyEngaged() || !this.firstTime('flame')) return;
-    this.director.play(scenes.flame(), () => { Director.resume(this); this.camera.snapBehind(this.player.facing = Math.PI); });
+    if (this.state !== 'playing' || this.enemies.anyEngaged() || !this.firstTime('flame:' + this.level.id)) return;
+    this.director.play(scenes.flame(this), () => { Director.resume(this); this.camera.snapBehind(this.player.facing = Math.PI); });
   }
 
   startBossIntro(boss) {
     this.hud.objective('');
-    this.director.play(scenes.bossMeeting(this, !this.firstTime('argeon')), () => {
+    this.director.play(scenes.bossMeeting(this, !this.firstTime('boss:' + this.level.id)), () => {
       if (boss.state === 'dormant') boss.wake();
       this.audio.setIntensity(2);
       Director.resume(this);
       this.camera.focus = boss;
       this.hud.bossBar(boss);
-      this.hud.objective('Defeat Argeon');
+      this.hud.objective('Defeat ' + boss.def.short);
     });
   }
 
@@ -283,7 +289,7 @@ export class Game {
     this.audio.stopMusic(2);
     this.level.bossDefeated(boss);
     for (const e of this.enemies.list) if (e.alive && e !== boss) e.damage(999);
-    const end = () => { this.level.freeAltar(); Director.resume(this); this.hud.toast('Argeon has fallen', 'laurel'); this.audio.startMusic(); };
+    const end = () => { this.level.freeAltar(); Director.resume(this); this.hud.toast(boss.def.short + ' has fallen', 'laurel'); this.audio.startMusic(); };
     // let the killing blow land, then cut
     this.after(0.45, () => {
       if (this.state !== 'playing' || !this.player.alive) return this.level.freeAltar();
@@ -338,6 +344,7 @@ export class Game {
       this.director.update(dt);
       this.player.update(dt, this.input);
       this.enemies.update(dt);
+      this.javelins.update(dt);
       this.level.update(dt);
       this.particles.update(dt);
       this.fx.update(dt);
@@ -364,6 +371,7 @@ export class Game {
       this.director.update(dt);
       this.player.update(dt, this.input);
       this.enemies.update(dt);
+      this.javelins.update(dt);
       this.level.update(dt);
       this.particles.update(dt);
       this.fx.update(dt);
@@ -377,10 +385,18 @@ export class Game {
     }
   }
 
+  /** the first time wings are overhead, say what to do about them */
+  harpyHint() {
+    if (!this.enemies.list.some((e) => e.alive && e.def.flying && e.state !== 'idle')) return;
+    if (!this.firstTime('harpies')) return;
+    const touch = this.input.lastDevice === 'touch', k = (this.input.bindings.javelin[0] || 'G').replace('Key', '');
+    this.hud.hint(touch ? 'Harpies! Tap the javelin to bring them down, or hold your shield up when they dive.' : `Harpies! Press ${k} to throw a javelin, or hold your shield up when they dive.`);
+  }
   updateMusic(dt) {
     this.combatCheckT -= dt;
     if (this.combatCheckT > 0) return;
     this.combatCheckT = 0.5;
+    this.harpyHint();
     if (this.boss?.alive && this.camera.focus) return this.audio.setIntensity(2);
     const engaged = this.enemies.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state) && Math.hypot(e.pos.x - this.player.pos.x, e.pos.z - this.player.pos.z) < 25);
     this.audio.setIntensity(engaged ? 1 : 0);

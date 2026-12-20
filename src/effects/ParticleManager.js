@@ -75,7 +75,7 @@ class System {
 }
 
 const COLORS = {
-  spark: [1.0, 0.75, 0.35], gold: [1.0, 0.82, 0.3], ember: [1.0, 0.45, 0.12], fire: [1.0, 0.38, 0.08],
+  spark: [1.0, 0.75, 0.35], gold: [1.0, 0.82, 0.3], ember: [1.0, 0.45, 0.12], fire: [1.0, 0.38, 0.08], soul: [0.12, 0.85, 0.45], azure: [0.2, 0.5, 1.0],
   ichor: [0.55, 0.05, 0.03], bone: [0.6, 0.53, 0.4], dust: [0.34, 0.25, 0.17], smoke: [0.05, 0.042, 0.04],
   heal: [0.4, 1.0, 0.5], wrath: [1.0, 0.3, 0.1], ghost: [0.45, 1.0, 0.7], spirit: [0.7, 0.9, 1.0], clay: [0.7, 0.36, 0.2],
 };
@@ -109,7 +109,7 @@ export class ParticleManager {
           this.alpha.emit(p.x + vx * 0.3, p.y + 0.1, p.z + vz * 0.3, vx * s * 0.35, Math.random() * 0.8, vz * s * 0.35, 0.8 + Math.random() * 0.8, opt.size ?? 0.6, c[0] * j, c[1] * j, c[2] * j, 0.1, 2.2, 2.2); break;
         case 'smoke':
           this.alpha.emit(p.x + vx * 0.3, p.y + Math.random() * 0.5, p.z + vz * 0.3, vx * 0.4, 0.8 + Math.random(), vz * 0.4, 1.2 + Math.random(), opt.size ?? 0.8, c[0], c[1], c[2], 0.3, 0.8, 2.5); break;
-        case 'fire': case 'ember': case 'wrath':
+        case 'fire': case 'ember': case 'wrath': case 'soul': case 'azure':
           this.add.emit(p.x + vx * (opt.spread ?? 0.3), p.y, p.z + vz * (opt.spread ?? 0.3), vx * s * 0.3, 1.5 + Math.random() * s * 0.6, vz * s * 0.3, 0.4 + Math.random() * 0.6, opt.size ?? (type === 'ember' ? 0.07 : 0.35), c[0], c[1] * j, c[2], type === 'ember' ? 0.6 : 2, 1.2, type === 'ember' ? -0.5 : -0.8); break;
         case 'heal': case 'spirit': case 'ghost':
           this.add.emit(p.x + vx * 0.5, p.y + Math.random(), p.z + vz * 0.5, vx * 0.3, 1 + Math.random() * 1.5, vz * 0.3, 0.8 + Math.random() * 0.6, opt.size ?? 0.12, c[0], c[1], c[2], 0.5, 0.5, -0.5); break;

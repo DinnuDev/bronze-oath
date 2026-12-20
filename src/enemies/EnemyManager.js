@@ -14,10 +14,11 @@ export class EnemyManager {
   }
 
   spawn(type, pos, opts = {}) {
-    const pool = (this.pools[type] ||= []);
+    const kind = opts.kind || 'cyclops', key = type === 'cyclops' ? type + ':' + kind : type, pool = (this.pools[key] ||= []);
+    if (type !== 'cyclops') opts = { hpMul: this.game.level?.def?.power || 1, ...opts };
     let e = pool.pop();
-    if (!e) e = type === 'harpy' ? new Harpy(this.game) : type === 'cyclops' ? new Boss(this.game) : new Enemy(this.game, type);
-    e.removed = false;
+    if (!e) e = type === 'harpy' ? new Harpy(this.game) : type === 'cyclops' ? new Boss(this.game, kind) : new Enemy(this.game, type);
+    e.poolKey = key; e.removed = false;
     e.spawn(pos, opts);
     this.game.scene.add(e.obj);
     this.list.push(e);
@@ -77,12 +78,12 @@ export class EnemyManager {
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const e = this.list[i];
-      if (e.removed) { this.game.scene.remove(e.obj); this.list.splice(i, 1); (this.pools[e.type] ||= []).push(e); }
+      if (e.removed) { this.game.scene.remove(e.obj); this.list.splice(i, 1); (this.pools[e.poolKey] ||= []).push(e); }
     }
   }
 
   clear() {
-    for (const e of this.list) { this.game.scene.remove(e.obj); e.alive = false; e.removed = true; if (e.rock) e.rock.visible = false; this.game.hud?.removeMarker(e); (this.pools[e.type] ||= []).push(e); }
+    for (const e of this.list) { this.game.scene.remove(e.obj); e.alive = false; e.removed = true; if (e.rock) e.rock.visible = false; this.game.hud?.removeMarker(e); (this.pools[e.poolKey] ||= []).push(e); }
     this.list.length = 0;
     this.tokens.clear();
   }

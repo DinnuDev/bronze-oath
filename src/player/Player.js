@@ -87,6 +87,7 @@ export class Player {
   // ----------------------------------------------------------------- update
   update(dt, input) {
     const g = this.game;
+    if (this.state !== 'throw' && !this.weaponObj.visible) { this.weaponObj.visible = true; g.javelins.held.visible = false; }
     // weight on impact: only the attacker's own swing drags for a few frames, the world keeps moving
     if (this.hitLag > 0) { this.hitLag -= dt; dt *= 0.3; }
     // invulnerability belongs to these moves alone; anything that interrupts them also ends it
@@ -105,7 +106,8 @@ export class Player {
 
     if (this.alive && g.inputEnabled) {
       // buffer combat inputs (allows queuing during animations)
-      for (const a of ['attack', 'heavy', 'dodge', 'jump', 'special']) if (input.pressed(a)) { this.buffer = a; this.bufferT = PLAYER.inputBuffer; }
+      if (input.touchHeld.has('attack') && !this.buffer && this.state === 'attack') { this.buffer = 'attack'; this.bufferT = 0.1; } // keep a thumb down to keep swinging
+      for (const a of ['attack', 'heavy', 'dodge', 'jump', 'special', 'javelin']) if (input.pressed(a)) { this.buffer = a; this.bufferT = PLAYER.inputBuffer; }
       if (input.pressed('lock')) this.setLock(this.lockTarget ? null : this.pickTarget(14, 2.6));
     }
     if (this.lockTarget && (!this.lockTarget.alive || Math.hypot(this.lockTarget.pos.x - this.pos.x, this.lockTarget.pos.z - this.pos.z) > 18)) this.setLock(this.alive ? this.pickTarget(10, 3.2, this.lockTarget) : null);
@@ -148,6 +150,7 @@ export class Player {
         if (blocking) break;
         if (want('attack')) { if (!this.tryFinisher()) this.startAttack(this.weapon.combo[0], 0); break; }
         if (want('heavy')) { this.startAttack('heavy'); break; }
+        if (want('javelin')) { if (g.javelins.ammo > 0) { this.startThrow(); break; } g.hud.denyJavelin(); }
         if (input.pressed('weaponNext')) { this.cycleWeapon(); break; }
         if (input.pressed('interact')) { if (g.level?.tryInteract(this)) break; }
         break;
@@ -176,6 +179,7 @@ export class Player {
         if (this.stateT > 0.75 && !this.rising) { this.rising = true; this.anim.play('getup', 0.12, { restart: true, speed: 1.9 }); }
         if (this.stateT > 1.4) { this.rising = false; this.invuln = false; this.iframes = 0.4; this.setState('loco'); }
         break;
+      case 'throw': this.updateThrow(dt); break;
       case 'special': this.updateSpecial(dt); break;
       case 'finisher': this.updateFinisher(dt); break;
       case 'switch':
@@ -392,6 +396,26 @@ export class Player {
     this.setState('air');
     this.anim.play('jump', 0.07, { restart: true, from: 0.1, speed: 1.2 });
     this.game.audio.play('whoosh', { at: this.pos, vol: 0.4, pitch: 1.4 });
+  }
+
+  startThrow() {
+    const t = this.throwAt = this.game.javelins.pick();
+    this.setState('throw'); this.thrown = false; this.trailOn = false;
+    if (t) this.facing = Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z);
+    this.anim.play('throw', 0.07, { restart: true, from: 0.1, speed: 1.7 });
+    this.weaponObj.visible = false;
+  }
+  updateThrow(dt) {
+    const g = this.game, h = g.javelins.held, t = this.throwAt;
+    this.brake(dt, 0.84);
+    if (t?.alive) this.turnTo(Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z), dt, 16);
+    if (!this.thrown) {
+      this.model.sk.bones.handR.getWorldPosition(h.position); h.visible = true;
+      if (t?.alive) g.javelins.aimAt(t, tmpV); else tmpV.set(h.position.x + Math.sin(this.facing), h.position.y, h.position.z + Math.cos(this.facing));
+      h.lookAt(tmpV);
+      if (this.stateT > 0.17) { this.thrown = true; h.visible = false; g.javelins.launch(h.position, t?.alive ? t : null); }
+    } else if (this.stateT > 0.3 && (this.buffer === 'dodge' || this.buffer === 'javelin' || this.moveDir.mag > 0.3)) this.setState('loco');
+    if (this.stateT > 0.55) this.setState('loco');
   }
 
   startSpecial() {

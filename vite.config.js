@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 
 // After the build, write the full list of emitted files into the service worker
 // so the whole game (all levels, code, icons) is precached for offline play.
+// Later chapters' music is fetched with the chapter and kept from then on.
 function precacheManifest() {
   return {
     name: 'bronze-oath-precache',
@@ -20,7 +21,7 @@ function precacheManifest() {
         }
       };
       walk(dist);
-      const list = files.filter((f) => f !== 'sw.js').map((f) => './' + f);
+      const list = files.filter((f) => f !== 'sw.js' && !(f.startsWith('music/') && !f.startsWith('music/shores'))).map((f) => './' + f);
       list.unshift('./');
       const hash = createHash('sha1');
       for (const f of files) if (f !== 'sw.js') hash.update(readFileSync(join(dist, f)));

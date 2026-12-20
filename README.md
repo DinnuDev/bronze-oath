@@ -173,3 +173,12 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - `src/core/Screen.js`: on a handheld held upright, `#app` is turned 90 degrees; the first tap also asks for full screen and a landscape lock where the browser has it. Convert pointer positions with `toView(e)`, and size UI in `cqw`/`cqh` (container units), never `vw`/`vh`.
 - `src/cinema/`: `Director.js` plays shots, `scenes.js` holds the story (opening, prologue, eternal flame, Argeon, his fall, ending). Every scene can be skipped; story scenes play once per journey.
 - `src/ui/GameHUD.js`: enemy health bars, damage numbers, hit counter, and the red arc that points to an attacker.
+
+## Chapters, javelins, score and controls
+
+- All six chapters are playable and open from the start (Level Select). `src/world/levels/chapters.js` describes II-VI as data: rooms on a 1 m grid, style, encounters, story lines. `chapter.js` grows terrain, walls, colonnades and cliffs from the outline of the rooms. Chapter I keeps its hand-built `shores.js`.
+- `BOSSES` in `src/config/gameConfig.js` sets each guardian's body, pace and favourite moves; `buildGuardian` in `Models.js` dresses them.
+- `src/combat/Javelins.js`: three javelins that refill. One hit drops a flying harpy and leaves her open to a finisher; a raised shield breaks her dive.
+- Music is written in `tools/music/score.js` and rendered by `tools/music/render.py` to `public/music` (needs Chrome and ffmpeg). Calm and battle loops share bars and harmony, so they crossfade in step.
+- Touch buttons: positions in `PLACE` in `src/ui/TouchControls.js`; players can move, resize, fade or mirror them in Settings, Controls.
+- `dev/play_chapters.py` plays chapters start to finish with a bot (needs `vite preview` on port 4173).

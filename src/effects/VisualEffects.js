@@ -96,14 +96,14 @@ export class VisualEffects {
     const pillarGeo = new THREE.CylinderGeometry(0.6, 1.0, 1, 18, 8, true); pillarGeo.translate(0, 0.5, 0);
     this.pillarMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uT: { value: 0 } },
+      uniforms: { uT: { value: 0 }, cA: { value: new THREE.Vector3(1, 0.25, 0.02) }, cB: { value: new THREE.Vector3(1, 0.85, 0.4) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader: `uniform float uT; varying vec2 vUv;
+      fragmentShader: `uniform float uT; uniform vec3 cA, cB; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
         float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
         void main(){ vec2 p = vec2(vUv.x*8.0, vUv.y*3.0 - uT*4.0); float f = n(p)*0.6 + n(p*2.1)*0.4;
           float a = smoothstep(0.25, 0.8, f + (1.0-vUv.y)*0.5) * (1.0 - vUv.y);
-          vec3 c = mix(vec3(1.0,0.25,0.02), vec3(1.0,0.85,0.4), f*(1.0-vUv.y));
+          vec3 c = mix(cA, cB, f*(1.0-vUv.y));
           gl_FragColor = vec4(c*0.9, a*0.55); }`,
     });
     this.pillarGeo = pillarGeo;
@@ -125,8 +125,13 @@ export class VisualEffects {
     return d;
   }
 
-  makePillar() {
-    const m = new THREE.Mesh(this.pillarGeo, this.pillarMat);
+  makePillar(color = 0) {
+    let mat = this.pillarMat;
+    if (color) {
+      mat = (this.tinted ||= new Map()).get(color);
+      if (!mat) { const c = new THREE.Color(color); mat = this.pillarMat.clone(); mat.uniforms.uT = this.pillarMat.uniforms.uT; mat.uniforms.cA.value.set(c.r, c.g, c.b); mat.uniforms.cB.value.set(0.5 + c.r, 0.5 + c.g, 0.5 + c.b); this.tinted.set(color, mat); }
+    }
+    const m = new THREE.Mesh(this.pillarGeo, mat);
     m.renderOrder = 7;
     return m;
   }

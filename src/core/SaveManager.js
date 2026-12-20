@@ -105,7 +105,7 @@ export class SaveManager {
   static loadSettings() {
     const def = {
       preset: 'auto', master: 0.9, music: 0.6, sfx: 0.9, muted: false, sensitivity: 1, invertY: false,
-      touch: 'auto', showFps: false, bindings: structuredClone(DEFAULT_BINDINGS), spaceAction: 'dodge', mouseLook: true, shake: 1,
+      touch: 'auto', showFps: false, bindings: structuredClone(DEFAULT_BINDINGS), spaceAction: 'dodge', mouseLook: true, shake: 1, btnSize: 1, btnOpacity: 0.9, leftHanded: false, layout: {},
     };
     try { return Object.assign(def, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { return def; }
   }

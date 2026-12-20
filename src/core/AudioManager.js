@@ -1,11 +1,14 @@
+import MUSIC from '../config/music.json';
+
+// fetched pieces, per chapter: 'shores:calm' -> Promise<ArrayBuffer>
+const files = new Map();
+const piece = (id, part) => { const k = id + ':' + part; if (!files.has(k)) { const p = fetch(`./music/${id}_${part}.mp3`).then((r) => { if (!r.ok) throw new Error('music ' + r.status); return r.arrayBuffer(); }); files.set(k, p); p.catch(() => files.delete(k)); } return files.get(k); };
+
 // Fully procedural audio: every sound effect and the adaptive score are synthesised
 // with the Web Audio API at runtime (original compositions, no sample files).
 // Starts only after a user gesture to respect autoplay rules.
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
-// D Dorian/Aeolian flavoured progression: Dm - Bb - C - Am  (MIDI roots)
-const CHORDS = [[50, 53, 57, 62], [46, 50, 53, 58], [48, 52, 55, 60], [45, 48, 52, 57]];
-const LYRE = [62, 64, 65, 67, 69, 70, 72, 74, 76, 77];
 
 export class AudioManager {
   constructor(settings) {
@@ -37,11 +40,10 @@ export class AudioManager {
     // noise
     const nl = c.sampleRate * 2; this.noise = c.createBuffer(1, nl, c.sampleRate);
     const nd = this.noise.getChannelData(0); for (let i = 0; i < nl; i++) nd[i] = Math.random() * 2 - 1;
-    // music layers
-    this.layers = {};
-    for (const k of ['pad', 'lyre', 'drums', 'brass', 'choir']) {
-      const g = c.createGain(); g.gain.value = 0; g.connect(this.musicBus); g.connect(this.verbSend); this.layers[k] = g;
-    }
+    // the score: three parts that fade against each other (written in tools/music/score.js)
+    this.parts = {};
+    for (const k of ['calm', 'battle', 'boss']) { const g = c.createGain(); g.gain.value = 0; g.connect(this.musicBus); this.parts[k] = { g, src: null }; }
+    this.setTheme(this.theme || 'shores');
     this.applyVolumes();
     this.startAmbience();
   }
@@ -50,7 +52,7 @@ export class AudioManager {
     if (!this.ctx) return;
     const s = this.settings, t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(s.muted ? 0 : s.master, t, 0.05);
-    this.musicBus.gain.setTargetAtTime(s.music * 0.55, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(s.music * 1.5, t, 0.05);
     this.sfxBus.gain.setTargetAtTime(s.sfx, t, 0.05);
     this.ambBus.gain.setTargetAtTime(s.sfx * 0.5, t, 0.05);
   }
@@ -201,94 +203,50 @@ export class AudioManager {
     this.ambGain.gain.setTargetAtTime(cfg[1], t, 1.0);
   }
 
-  // ---------- adaptive music ----------
-  startMusic() {
-    if (!this.ctx || this.musicOn) return;
-    this.musicOn = true;
-    this.step = 0; this.nextT = this.ctx.currentTime + 0.1;
-    this.timer = setInterval(() => this.schedule(), 60);
-    this.setIntensity(this.intensity, true);
-  }
-  stopMusic(fade = 1.5) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    for (const k in this.layers) this.layers[k].gain.setTargetAtTime(0, t, fade / 3);
-    clearInterval(this.timer); this.musicOn = false;
-  }
-  setIntensity(level, instant = false) {
-    this.intensity = level;
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime, tc = instant ? 0.05 : 1.2;
-    const mix = [
-      { pad: 0.5, lyre: 0.55, drums: 0.0, brass: 0.0, choir: 0.0 },
-      { pad: 0.4, lyre: 0.25, drums: 0.8, brass: 0.45, choir: 0.0 },
-      { pad: 0.35, lyre: 0.0, drums: 1.0, brass: 0.6, choir: 0.55 },
-    ][level];
-    for (const k in mix) this.layers[k].gain.setTargetAtTime(mix[k], t, tc);
-  }
-  schedule() {
-    const c = this.ctx;
-    const bpm = this.intensity === 2 ? 112 : this.intensity === 1 ? 100 : 76;
-    const eighth = 60 / bpm / 2;
-    while (this.nextT < c.currentTime + 0.25) {
-      this.playStep(this.step, this.nextT, eighth);
-      this.nextT += eighth; this.step++;
-    }
-  }
-  playStep(s, t, e) {
-    const bar = Math.floor(s / 8), pos = s % 8;
-    const chord = CHORDS[Math.floor(bar / 2) % 4];
-    if (s % 16 === 0) this.padChord(chord, t, e * 16);
-    if (s % 32 === 0) this.choirChord(chord, t, e * 32);
-    // lyre arpeggio with simple melodic contour
-    if (pos % 2 === 0 || Math.random() < 0.25) {
-      const idx = (pos + bar * 3 + (Math.random() < 0.3 ? 2 : 0)) % LYRE.length;
-      const n = Math.random() < 0.55 ? chord[(pos / 2 | 0) % 4] + 12 : LYRE[idx];
-      this.pluck(n, t, Math.random() < 0.2 ? 0.5 : 0.8);
-    }
-    // percussion
-    const k = this.intensity === 2 ? [1, 0, 1, 1, 1, 0, 1, 0] : [1, 0, 0, 1, 0, 0, 1, 0];
-    if (k[pos]) this.drum(t, pos === 0 ? 1.2 : 0.7);
-    if (pos === 4 || (this.intensity === 2 && pos % 2 === 1)) this.snare(t, pos === 4 ? 0.6 : 0.25);
-    if (pos === 0 && bar % 2 === 0) this.brassStab(chord, t, e * 3);
-  }
-  padChord(chord, t, dur) {
-    for (const n of chord) for (const det of [-8, 7]) {
-      const o = this.osc('sawtooth', NOTE(n - 12), t, dur); o.detune.value = det;
-      const f = this.filt('lowpass', 700, 0.5), g = this.ctx.createGain();
-      o.connect(f); f.connect(g); g.connect(this.layers.pad);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.035, t + dur * 0.3); g.gain.linearRampToValueAtTime(0.0001, t + dur);
-    }
-    const d = this.osc('sine', NOTE(chord[0] - 24), t, dur), dg = this.ctx.createGain();
-    d.connect(dg); dg.connect(this.layers.pad); dg.gain.setValueAtTime(0.0001, t); dg.gain.linearRampToValueAtTime(0.18, t + 0.5); dg.gain.linearRampToValueAtTime(0.0001, t + dur);
-  }
-  choirChord(chord, t, dur) {
-    for (const n of chord.slice(0, 3)) {
-      const o = this.osc('sawtooth', NOTE(n), t, dur), f1 = this.filt('bandpass', 750, 6), f2 = this.filt('bandpass', 1150, 6), g = this.ctx.createGain();
-      const vib = this.osc('sine', 5, t, dur), vg = this.ctx.createGain(); vg.gain.value = 3; vib.connect(vg); vg.connect(o.frequency);
-      o.connect(f1); o.connect(f2); f1.connect(g); f2.connect(g); g.connect(this.layers.choir);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.12, t + dur * 0.25); g.gain.linearRampToValueAtTime(0.0001, t + dur);
-    }
-  }
-  pluck(n, t, vel) {
-    const o = this.osc('triangle', NOTE(n), t, 1.2), o2 = this.osc('sine', NOTE(n) * 2, t, 0.6), g = this.ctx.createGain();
-    o.connect(g); o2.connect(g); g.connect(this.layers.lyre);
-    this.env(g.gain, t, 0.004, 0.09 * vel, 1.0);
-  }
-  drum(t, v) {
-    const o = this.osc('sine', 110, t, 0.45), g = this.ctx.createGain();
-    o.frequency.exponentialRampToValueAtTime(45, t + 0.3); o.connect(g); g.connect(this.layers.drums); this.env(g.gain, t, 0.003, 0.5 * v, 0.4);
-    const n = this.noiseSrc(t, 0.08), f = this.filt('lowpass', 900), g2 = this.ctx.createGain(); n.connect(f); f.connect(g2); g2.connect(this.layers.drums); this.env(g2.gain, t, 0.002, 0.15 * v, 0.07);
+  _thunder(t, v, at) {
+    const n = this.noiseSrc(t, 1.6), f = this.filt('lowpass', 5000), { g } = this.out(at, v * 1.1); f.frequency.setValueAtTime(7000, t); f.frequency.exponentialRampToValueAtTime(140, t + 0.9);
+    n.connect(f); f.connect(g); this.env(g.gain, t, 0.004, 1, 1.4); this._impact(t, v * 0.5, at, 0.8);
   }
   _drum(t, v) { const o = this.osc('sine', 95, t, 0.7), { g } = this.out(null, v * 0.6); o.frequency.exponentialRampToValueAtTime(40, t + 0.5); o.connect(g); this.env(g.gain, t, 0.003, 0.8, 0.6); }
-  snare(t, v) {
-    const n = this.noiseSrc(t, 0.15), f = this.filt('bandpass', 1800, 0.8), g = this.ctx.createGain(); n.connect(f); f.connect(g); g.connect(this.layers.drums); this.env(g.gain, t, 0.002, 0.25 * v, 0.12);
+
+  // ---------- adaptive music ----------
+  /** fetch a chapter's pieces ahead of time; safe to call before sound is unlocked */
+  prepare(id) { for (const k of files.keys()) if (!k.startsWith(id + ':')) files.delete(k); for (const part of ['calm', 'battle', 'boss']) piece(id, part).catch(() => {}); }
+  /** decoding empties the buffer it is given, so hand it a copy */
+  async decode(id, part) { const b = (await piece(id, part)).slice(0); return new Promise((ok, no) => { const p = this.ctx.decodeAudioData(b, ok, no); p?.catch?.(no); }); }
+  setTheme(id) {
+    const changed = id !== this.theme; this.theme = id;
+    if (changed && this.musicOn) { this.stopMusic(0.8); this.prepare(id); this.startMusic(); } else this.prepare(id);
   }
-  brassStab(chord, t, dur) {
-    for (const n of [chord[0], chord[2]]) {
-      const o = this.osc('sawtooth', NOTE(n), t, dur), f = this.filt('lowpass', 400, 2), g = this.ctx.createGain();
-      f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(1600, t + 0.08); f.frequency.linearRampToValueAtTime(500, t + dur);
-      o.connect(f); f.connect(g); g.connect(this.layers.brass); this.env(g.gain, t, 0.04, 0.12, dur);
-    }
+  async startMusic() {
+    if (!this.ctx || this.musicOn) return;
+    this.musicOn = true; const run = this.run = (this.run || 0) + 1, id = this.theme;
+    try {
+      const [calm, battle] = await Promise.all([this.decode(id, 'calm'), this.decode(id, 'battle')]);
+      if (run !== this.run || !this.musicOn) return;
+      const t = this.ctx.currentTime + 0.1; // same bars, same harmony: they start together and stay together
+      this.spin('calm', calm, t); this.spin('battle', battle, t); this.setIntensity(this.intensity, true);
+      const boss = await this.decode(id, 'boss'); if (run !== this.run) return; this.bossBuf = boss; if (this.intensity === 2) this.setIntensity(2);
+    } catch (e) { console.warn('music unavailable', e); }
+  }
+  spin(k, buffer, t) {
+    const P = this.parts[k]; this.halt(k, 0);
+    const s = P.src = this.ctx.createBufferSource(); s.buffer = buffer; s.loop = true; s.loopStart = 0.25; s.loopEnd = 0.25 + MUSIC[this.theme][k]; s.connect(P.g); s.start(t, 0.25);
+  }
+  halt(k, fade) { const P = this.parts[k]; if (P.src) { try { P.src.stop(this.ctx.currentTime + fade); } catch { /* already stopped */ } P.src = null; } }
+  stopMusic(fade = 1.5) {
+    if (!this.ctx) return;
+    this.musicOn = false; this.run = (this.run || 0) + 1; this.bossBuf = null;
+    for (const k in this.parts) { this.parts[k].g.gain.cancelScheduledValues(this.ctx.currentTime); this.parts[k].g.gain.setTargetAtTime(0, this.ctx.currentTime, fade / 3); this.halt(k, fade); }
+  }
+  /** 0 exploring, 1 fighting, 2 boss */
+  setIntensity(level, instant = false) {
+    this.intensity = level;
+    if (!this.ctx || !this.musicOn) return;
+    const t = this.ctx.currentTime, boss = level === 2 && this.bossBuf;
+    if (boss && !this.parts.boss.src) this.spin('boss', this.bossBuf, t + 0.02);
+    if (!boss && this.parts.boss.src) this.halt('boss', 4);
+    const mix = boss ? { calm: 0, battle: 0, boss: 1 } : level ? { calm: 0.55, battle: 1, boss: 0 } : { calm: 1, battle: 0, boss: 0 };
+    for (const k in mix) this.parts[k].g.gain.setTargetAtTime(mix[k], t, instant ? 0.05 : mix[k] > 0.5 ? 0.35 : 1.1);
   }
 }

@@ -1,0 +1,73 @@
+import * as THREE from 'three';
+
+// Javelins: the answer to anything with wings. One button, aimed automatically at the harpy nearest to where
+// you look (or your locked target). A hit in the air breaks the flight: the harpy drops, stunned, open to a finisher.
+export const JAVELIN = { max: 3, refill: 3.5, speed: 36, range: 26, dmg: 15 };
+const t = new THREE.Vector3(), d = new THREE.Vector3();
+
+export class Javelins {
+  constructor(game) {
+    this.game = game; this.ammo = JAVELIN.max; this.t = 0; this.target = null;
+    const spear = game.assets.gear.spear;
+    this.pool = Array.from({ length: 5 }, () => { const m = new THREE.Mesh(spear.geometry, spear.material); m.scale.setScalar(0.82); m.castShadow = true; m.visible = false; game.scene.add(m); return { m, live: false, stuck: 0, vel: new THREE.Vector3(), target: null, t: 0 }; });
+    this.held = new THREE.Mesh(spear.geometry, spear.material); this.held.scale.setScalar(0.82); this.held.visible = false; this.held.castShadow = true; game.scene.add(this.held);
+  }
+  reset() { this.ammo = JAVELIN.max; this.t = 0; this.target = null; this.held.visible = false; for (const j of this.pool) { j.live = false; j.stuck = 0; j.m.visible = false; } this.game.hud?.setJavelins(this.ammo, JAVELIN.max, 0); }
+
+  /** flying enemies first; then the lock-on target; then whoever stands in front */
+  pick() {
+    const g = this.game, p = g.player, yaw = g.camera.yaw + Math.PI;
+    let best = null, bs = Infinity;
+    for (const e of g.enemies.list) {
+      if (!e.alive || e.spawning || e.state === 'dormant' || e.executing) continue;
+      const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, dist = Math.hypot(dx, dz);
+      if (dist > JAVELIN.range) continue;
+      let a = Math.abs(Math.atan2(dx, dz) - yaw) % (Math.PI * 2); if (a > Math.PI) a = Math.PI * 2 - a;
+      const up = e.def.flying && e.pos.y > 1.2;
+      if (!up && a > 0.9 && e !== p.lockTarget) continue;
+      const s = dist + a * 5 - (up ? 60 : 0) - (e === p.lockTarget ? 30 : 0);
+      if (s < bs) { bs = s; best = e; }
+    }
+    return best;
+  }
+  aimAt(e, out) { return out.set(e.pos.x, e.pos.y + e.height * (e.type === 'cyclops' ? 0.55 : 0.6), e.pos.z); }
+
+  launch(from, target) {
+    const j = this.pool.find((x) => !x.live && !x.stuck) || this.pool[0], p = this.game.player;
+    this.ammo--; j.live = true; j.stuck = 0; j.t = 0; j.target = target; j.m.visible = true; j.m.position.copy(from);
+    if (target) j.vel.copy(this.aimAt(target, t)).sub(from).setLength(JAVELIN.speed); else j.vel.set(Math.sin(p.facing), 0.04, Math.cos(p.facing)).setLength(JAVELIN.speed);
+    this.game.audio.play('whoosh', { at: from, pitch: 1.5 }); this.game.hud.setJavelins(this.ammo, JAVELIN.max, this.t / JAVELIN.refill);
+  }
+
+  update(dt) {
+    const g = this.game;
+    if (g.state === 'playing') {
+      this.target = this.pick();
+      if (this.ammo < JAVELIN.max && (this.t += dt) >= JAVELIN.refill) { this.t = 0; this.ammo++; }
+      g.hud.setJavelins(this.ammo, JAVELIN.max, this.t / JAVELIN.refill, !!this.target?.def.flying && this.target.pos.y > 1.2);
+    } else this.target = null;
+    for (const j of this.pool) {
+      if (j.stuck > 0) { j.stuck -= dt; if (j.stuck <= 0) { j.stuck = 0; j.m.visible = false; } continue; }
+      if (!j.live) continue;
+      j.t += dt;
+      const e = j.target;
+      if (e && e.alive) { this.aimAt(e, t).sub(j.m.position); if (t.length() < JAVELIN.speed * dt + 0.5 + (e.type === 'cyclops' ? 1 : 0)) { this.strike(j, e); continue; } d.copy(t).setLength(JAVELIN.speed); j.vel.lerp(d, 1 - Math.exp(-dt * 16)).setLength(JAVELIN.speed); }
+      else j.vel.y -= 9 * dt;
+      j.m.position.addScaledVector(j.vel, dt);
+      j.m.lookAt(t.copy(j.m.position).add(j.vel));
+      if (Math.random() < 0.8) g.particles.burst('gold', j.m.position, 1, { speed: 0.4, size: 0.05 });
+      const p = j.m.position, rock = p.y < 5 && g.world.hitsObstacle(p.x, p.z, 0);
+      if (p.y < 0.35 || (rock && !rock.wall && !(e && e.alive && e.pos.y > 1.2))) { j.live = false; j.stuck = 2.5; g.audio.play('clang', { at: p, vol: 0.35, pitch: 1.4 }); g.particles.burst('dust', p, 6, { speed: 2 }); }
+      else if (j.t > 2) { j.live = false; j.m.visible = false; }
+    }
+  }
+
+  strike(j, e) {
+    const g = this.game;
+    j.live = false; j.m.visible = false;
+    const dir = d.copy(j.vel).setY(0).normalize().clone(), dmg = JAVELIN.dmg * g.player.mightMul, air = e.def.flying && e.pos.y > 1.2;
+    g.particles.burst('spark', this.aimAt(e, t), 18, { speed: 7, dir }); g.camera.shake(0.18);
+    const res = air ? e.shotDown(dmg, dir) : e.takeHit({ dmg, knock: 3, dir, heavy: false, source: null });
+    g.onPlayerHit(e, res, {});
+  }
+}
