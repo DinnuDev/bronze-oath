@@ -193,7 +193,7 @@ export class Player {
         if (this.stateT > 2.4 && !this.deathReported) { this.deathReported = true; g.onPlayerDeath(); }
         break;
       case 'victory': case 'cine':
-        this.brake(dt, 0.85);
+        if (S === 'cine' && this.cineWalk) { this.vel.x = Math.sin(this.facing) * this.cineWalk; this.vel.z = Math.cos(this.facing) * this.cineWalk; } else this.brake(dt, 0.85);
         break;
     }
 
@@ -530,6 +530,7 @@ export class Player {
     this.hp -= real;
     g.hud.setHp(this.hp, this.maxHp);
     g.hud.floatText(this.pos, Math.round(real), 'hurt');
+    g.hud.hurt(dir, real);
     g.renderer.flash = Math.min(1, 0.4 + real / 40);
     g.camera.shake(0.25 + real / 80);
     g.audio.play('hurt', { at: this.pos, pitch: 1.1 });
@@ -570,7 +571,7 @@ export class Player {
     const hs = Math.hypot(this.vel.x, this.vel.z);
     const acc = (hs - this.speed) / Math.max(dt, 0.001);
     this.speed = hs;
-    if (S === 'loco' || S === 'block' || (S === 'land' && !this.landHard)) {
+    if (S === 'loco' || S === 'block' || S === 'cine' || (S === 'land' && !this.landHard)) {
       const fade = this.stateT < 0.3 ? 0.2 : 0.16, sm = Math.min(1, dt * 11);
       if (hs > 0.2) {
         a.play('loco', fade);

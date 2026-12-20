@@ -29,15 +29,17 @@ export class CameraController {
   snapBehind(facing) { this.yaw = facing + Math.PI; }
 
   /** Plays a camera move from -> to looking at `look` over dur seconds. */
-  cinematic(from, to, look, dur, lookTo = null) {
+  cinematic(from, to, look, dur, lookTo = null, { fov = 0, steady = false } = {}) {
     this.mode = 'cine';
-    this.cine = { from: from.clone(), to: to.clone(), look: look.clone(), lookTo: (lookTo || look).clone(), t: 0, dur };
+    this.cine = { from: from.clone(), to: to.clone(), look: look.clone(), lookTo: (lookTo || look).clone(), t: 0, dur, steady };
+    this.setFov(fov || this.baseFov);
   }
   orbit(center, radius, height, speed = 0.15) {
-    this.mode = 'orbit';
+    this.mode = 'orbit'; this.setFov(this.baseFov);
     this.orbitCfg = { center: center.clone(), radius, height, speed, a: this.orbitCfg?.a ?? 0.6 };
   }
-  follow() { this.mode = 'follow'; this.cine = null; }
+  follow() { this.mode = 'follow'; this.cine = null; this.setFov(this.baseFov); }
+  setFov(v) { if (v && Math.abs(this.cam.fov - v) > 0.01) { this.cam.fov = v; this.cam.updateProjectionMatrix(); } }
 
   updateFov(aspect) {
     // keep a comfortable horizontal field of view on tall (portrait) windows
@@ -47,7 +49,8 @@ export class CameraController {
       const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(vBase) / 2) * 1.3);
       v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect));
     }
-    this.cam.fov = Math.min(v, 88);
+    this.baseFov = Math.min(v, 88);
+    if (this.mode !== 'cine') this.cam.fov = this.baseFov;
     this.cam.aspect = aspect;
     this.cam.updateProjectionMatrix();
   }
@@ -57,7 +60,7 @@ export class CameraController {
     const cam = this.cam;
     if (this.mode === 'cine' && this.cine) {
       const c = this.cine; c.t += dt;
-      const u = Math.min(c.t / c.dur, 1), e = u * u * (3 - 2 * u);
+      const u = Math.min(c.t / c.dur, 1), s = u * u * (3 - 2 * u), e = c.steady ? u * 0.65 + s * 0.35 : s;
       cam.position.lerpVectors(c.from, c.to, e);
       tmp.lerpVectors(c.look, c.lookTo, e);
       this.lookAt.copy(tmp);

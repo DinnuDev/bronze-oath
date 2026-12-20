@@ -199,7 +199,7 @@ export class LevelManager {
       if (Math.random() < 0.15) g.particles.burst('gold', l.obj.position, 1, { speed: 0.5, size: 0.05 });
     }
     // zone atmosphere
-    this.updateAtmosphere(dt, pl.pos.z);
+    this.updateAtmosphere(this.snapAir ? 99 : dt, (g.stage || pl.pos).z); this.snapAir = false;
   }
 
   updateAtmosphere(dt, z) {
@@ -255,6 +255,7 @@ export class LevelManager {
     g.audio.play('checkpoint');
     g.particles.burst('spirit', tmp.set(c.x, 1, c.z), 40);
     g.hud.toast('Checkpoint — the eternal flame burns', 'ok');
+    g.checkpointScene();
   }
 
   // ---------------------------------------------------------------- pickups
@@ -366,11 +367,15 @@ export class LevelManager {
     this.bossState = 'done';
     this.cleared.add('boss');
     for (const id of this.bossDef.lock) this.setGate(this.gates[id], false);
-    g.after(3.5, () => {
-      this.dropLoot(boss.pos, 40, 1, 0);
-      this.altarReady = true; this.updateAltar();
-      g.hud.objective('Claim the Oath at the altar');
-    });
+    this.lootAt = boss.pos;
+  }
+  /** after the boss scene: the wreath appears and his hoard scatters */
+  freeAltar() {
+    const g = this.game;
+    if (this.altarReady) return;
+    this.altarReady = true; this.updateAltar();
+    this.dropLoot(this.lootAt, 40, 1, 0);
+    g.hud.objective('Claim the Oath at the altar');
   }
 
   summonAdds(boss) {

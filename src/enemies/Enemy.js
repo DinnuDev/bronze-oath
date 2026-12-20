@@ -288,7 +288,7 @@ export class Enemy {
       return 'blocked';
     }
     const real = dmg;
-    this.damage(real, dir);
+    this.damage(real, dir, false, heavy);
     if (!this.alive) return 'killed';
     if (burn) this.burnT = 3;
     this.knock.addScaledVector(dir, knock / Math.max(this.def.mass, 0.4));
@@ -320,10 +320,11 @@ export class Enemy {
     this.game.after(0.42, () => { if (this.state === 'down' || this.dead) { this.game.particles.burst('dust', this.pos, 12, { speed: 2.5 }); this.game.audio.play('step', { at: this.pos, vol: 2 }); } });
   }
 
-  damage(n, dir, silent = false) {
+  damage(n, dir, silent = false, big = false) {
     const g = this.game;
     this.hp -= n;
-    g.hud.floatText(this.pos, Math.round(n), silent ? 'burn' : 'dmg', this.height);
+    g.hud.floatText(this.pos, Math.round(n), silent ? 'burn' : big ? 'crit' : 'dmg', this.height * (this.type === 'cyclops' ? 0.6 : 1));
+    if (!silent && dir) g.hud.combo(n);
     if (!silent) {
       const at = tmp.copy(this.pos); at.y += this.height * 0.6;
       if (this.type === 'bone') { g.particles.burst('bone', at, 8, { speed: 4, dir }); g.audio.play('bone', { at: this.pos }); }

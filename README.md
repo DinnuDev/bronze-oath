@@ -149,7 +149,7 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - [x] Boss intro cinematic, phase transitions, defeat sequence, altar, level-complete screen and rank
 - [x] Progress saved (coins, laurels, weapons, upgrades, completed levels)
 - [x] Production build, service-worker precache (38 files), offline reload and offline play
-- [x] Touch HUD in landscape and portrait; no rotate-device message anywhere
+- [x] Always landscape: an upright phone gets a turned layout, never a rotate-device message
 - [ ] On real devices: performance on a mid-range phone, the iOS Safari "Add to Home Screen" install, and gamepads. These couldn't be tested here and still need a pass on hardware
 
 ## Known limitations
@@ -167,3 +167,9 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - `Game.prewarm()` draws each enemy type and pickup once behind the loading screen, so nothing compiles on the first hit.
 - Hits use per-character `hitLag`; the global hitstop is reserved for the biggest blows.
 - Models live in `public/models` (not `assets`) so that they are revalidated rather than cached as immutable.
+
+## Landscape, cutscenes and hit feedback
+
+- `src/core/Screen.js`: on a handheld held upright, `#app` is turned 90 degrees; the first tap also asks for full screen and a landscape lock where the browser has it. Convert pointer positions with `toView(e)`, and size UI in `cqw`/`cqh` (container units), never `vw`/`vh`.
+- `src/cinema/`: `Director.js` plays shots, `scenes.js` holds the story (opening, prologue, eternal flame, Argeon, his fall, ending). Every scene can be skipped; story scenes play once per journey.
+- `src/ui/GameHUD.js`: enemy health bars, damage numbers, hit counter, and the red arc that points to an attacker.

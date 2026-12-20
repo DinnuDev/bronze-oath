@@ -32,7 +32,9 @@ export class GameHUD {
       <div class="hud-prompt hidden"><kbd>E</kbd><span></span></div>
       <div class="hud-toasts"></div>
       <div class="hud-fps hidden"></div>
-      <div class="hud-world"></div>`;
+      <div class="hud-world"></div>
+      <div class="hud-combo"><b></b><span>hits</span><small></small></div>
+      <div class="hud-hurt"></div><div class="hud-from"><i></i></div>`;
     root.appendChild(el);
     const $ = (s) => el.querySelector(s);
     this.hpFill = $('.bar.hp .fill'); this.hpLag = $('.bar.hp .lag'); this.hpVal = $('.bar.hp .val');
@@ -45,6 +47,8 @@ export class GameHUD {
     this.promptEl = $('.hud-prompt'); this.promptText = $('.hud-prompt span');
     this.toasts = $('.hud-toasts'); this.fpsEl = $('.hud-fps'); this.world = $('.hud-world');
     $('.pause-btn').addEventListener('click', () => { game.audio.play('ui'); game.pause(); });
+    this.comboEl = $('.hud-combo'); this.comboN = $('.hud-combo b'); this.comboDmg = $('.hud-combo small'); this.hurtEl = $('.hud-hurt'); this.fromEl = $('.hud-from');
+    this.hits = 0; this.hitDmg = 0; this.hitT = 0;
     this.floats = [];
     for (let i = 0; i < 24; i++) { const f = document.createElement('div'); f.className = 'float'; this.world.appendChild(f); this.floats.push({ el: f, t: 0, life: 0, pos: new THREE.Vector3(), active: false }); }
     this.markers = new Map();
@@ -53,7 +57,7 @@ export class GameHUD {
   }
 
   show() { this.el.classList.remove('hidden'); }
-  hide() { this.el.classList.add('hidden'); }
+  hide() { this.el.classList.add('hidden'); this.zoneEl.classList.remove('show'); }
   layout() {}
   setFpsVisible(v) { this.fpsEl.classList.toggle('hidden', !v); }
 
@@ -64,6 +68,7 @@ export class GameHUD {
     this.bossBar(null);
     this.toasts.innerHTML = '';
     this.prompt(null);
+    this.hits = this.hitDmg = this.hitT = 0; this.comboEl.classList.remove('on');
     for (const f of this.floats) { f.active = false; f.el.style.opacity = 0; }
     for (const [e] of this.markers) this.removeMarker(e);
   }
@@ -126,7 +131,6 @@ export class GameHUD {
     if (e === this.boss) return;
     if (!e.alive) return this.removeMarker(e);
     const m = this.marker(e, 'hp');
-    m.fill.style.transform = `scaleX(${Math.max(0, e.hp / e.maxHp)})`;
     m.shownT = 3;
   }
 
@@ -134,9 +138,10 @@ export class GameHUD {
     let m = this.markers.get(e);
     if (!m) {
       const el = document.createElement('div'); el.className = 'marker';
-      el.innerHTML = '<div class="mhp"><i></i></div><div class="mfin">✦</div><div class="mtel">!</div><div class="mlock"></div>';
+      el.innerHTML = '<div class="mhp"><div class="mname"></div><div class="mbar"><i class="mlag"></i><i class="mfill"></i></div></div><div class="mfin">✦</div><div class="mtel">!</div><div class="mlock"></div>';
       this.world.appendChild(el);
-      m = { el, hpEl: el.querySelector('.mhp'), fill: el.querySelector('.mhp i'), shownT: 0, tel: 0 };
+      m = { el, hpEl: el.querySelector('.mhp'), fill: el.querySelector('.mfill'), lagEl: el.querySelector('.mlag'), lag: e.hp / e.maxHp, hp: -1, shownT: 0, tel: 0 };
+      el.querySelector('.mname').textContent = e.def.name;
       this.markers.set(e, m);
     }
     if (kind === 'finish') m.el.classList.add('finish');
@@ -151,9 +156,27 @@ export class GameHUD {
   }
   removeMarker(e) { const m = this.markers.get(e); if (m) { m.el.remove(); this.markers.delete(e); } }
 
+  /** one blow landed on an enemy */
+  combo(dmg) {
+    this.hits++; this.hitDmg += dmg; this.hitT = 2.6;
+    if (this.hits < 2) return;
+    this.comboN.textContent = this.hits; this.comboDmg.textContent = `${Math.round(this.hitDmg)} damage`;
+    this.comboEl.classList.add('on');
+    this.comboN.animate?.([{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], { duration: 180, easing: 'ease-out' });
+  }
+  /** the hero was struck: dir points from the attacker to him */
+  hurt(dir, dmg) {
+    const y = this.game.camera.yaw, x = -dir.x, z = -dir.z;
+    const a = Math.atan2(x * Math.cos(y) - z * Math.sin(y), -x * Math.sin(y) - z * Math.cos(y));
+    this.fromEl.style.transform = `rotate(${a}rad)`;
+    this.fromEl.animate?.([{ opacity: 0.95 }, { opacity: 0 }], 900);
+    this.hurtEl.animate?.([{ opacity: Math.min(1, 0.45 + dmg / 40) }, { opacity: 0 }], 550);
+    this.hits = this.hitDmg = this.hitT = 0; this.comboEl.classList.remove('on');
+  }
+
   floatText(pos, text, kind = 'dmg', h = 1.8) {
     const f = this.floats.find((x) => !x.active) || this.floats[0];
-    f.active = true; f.t = 0; f.life = kind === 'dmg' || kind === 'burn' ? 0.8 : 1.2;
+    f.active = true; f.t = 0; f.vx = (Math.random() - 0.5) * 46; f.life = kind === 'dmg' || kind === 'burn' ? 0.8 : 1.2;
     f.pos.set(pos.x + (Math.random() - 0.5) * 0.5, (pos.y || 0) + h + 0.2, pos.z + (Math.random() - 0.5) * 0.5);
     f.el.className = 'float ' + kind; f.el.textContent = text;
   }
@@ -184,8 +207,16 @@ export class GameHUD {
       f.pos.y += dt * 0.9;
       this.project(f.pos, o);
       if (!o.vis) { f.el.style.opacity = 0; continue; }
-      f.el.style.opacity = u < 0.15 ? u / 0.15 : 1 - Math.max(0, (u - 0.6) / 0.4);
-      f.el.style.transform = `translate(${o.x}px, ${o.y}px) translate(-50%,-50%) scale(${u < 0.15 ? 0.6 + u * 3 : 1})`;
+      f.el.style.opacity = 1 - Math.max(0, (u - 0.6) / 0.4);
+      f.el.style.transform = `translate(${o.x + f.vx * u}px, ${Math.max(o.y, 70)}px) translate(-50%,-50%) scale(${u < 0.2 ? 1.7 - u * 3.5 : 1})`;
+    }
+    if (this.hitT > 0 && (this.hitT -= dt) <= 0) { this.hits = this.hitDmg = 0; this.comboEl.classList.remove('on'); }
+    // everyone close by, or already fighting, carries a health bar
+    const pp = g.player.pos, cp = g.camera.cam.position;
+    for (const e of g.enemies.list) {
+      if (!e.alive || e.def.boss || e.type === 'cyclops' || e.executing) continue;
+      const d = Math.hypot(e.pos.x - pp.x, e.pos.z - pp.z);
+      if (d < (['idle', 'patrol', 'dormant'].includes(e.state) ? 13 : 22)) { const m = this.marker(e, 'hp'); m.shownT = Math.max(m.shownT, 0.2); }
     }
     for (const [e, m] of this.markers) {
       m.shownT -= dt; m.tel = Math.max(0, m.tel - dt);
@@ -193,9 +224,14 @@ export class GameHUD {
       v.copy(e.pos); v.y += (e.height || 1.8) * (e.obj.scale.y || 1) + 0.45;
       this.project(v, o);
       const show = o.vis && (m.shownT > 0 || e.finishable || m.tel > 0 || m.lock);
+      const locked = g.player.lockTarget === e; if (locked !== !!m.lock) { m.lock = locked; m.el.classList.toggle('lock', locked); }
       m.el.style.display = show ? '' : 'none';
       if (!show) continue;
-      m.el.style.transform = `translate(${o.x}px, ${o.y}px)`;
+      const hp = Math.max(0, e.hp / e.maxHp);
+      if (hp !== m.hp) { m.hp = hp; m.fill.style.transform = `scaleX(${hp})`; }
+      if (m.lag > hp) { m.lag = Math.max(hp, m.lag - dt * Math.max(0.35, (m.lag - hp) * 2.5)); m.lagEl.style.transform = `scaleX(${m.lag})`; }
+      const k = Math.max(0.72, Math.min(1.1, 8 / Math.hypot(e.pos.x - cp.x, e.pos.z - cp.z)));
+      m.el.style.transform = `translate(${o.x}px, ${o.y}px) scale(${k.toFixed(3)})`;
       m.el.classList.toggle('fin', !!e.finishable);
       m.el.classList.toggle('tel', m.tel > 0);
       m.hpEl.style.opacity = m.shownT > 0 ? 1 : 0;

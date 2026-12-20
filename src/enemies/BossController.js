@@ -72,7 +72,7 @@ export class Boss extends Enemy {
       case 'intro':
         this.vel.set(0, 0, 0);
         if (this.stateT > 0.6 && this.stateT < 0.65) g.camera.shake(0.6);
-        if (this.stateT > 1.6) this.setState('engage');
+        if (this.stateT > 1.6 && g.state !== 'cine') this.setState('engage');
         break;
       case 'phase':
         this.vel.set(0, 0, 0);
@@ -287,7 +287,7 @@ export class Boss extends Enemy {
     const mult = this.state === 'stunned' || this.state === 'stagger' ? 1.5 : 1;
     // every phase gets its moment: damage cannot skip past a phase he has not entered yet
     const floor = this.phase < 2 ? 0.55 : this.phase < 3 ? 0.25 : 0;
-    this.damage(Math.max(1, Math.min(h.dmg * mult, this.hp - this.maxHp * floor)), h.dir);
+    this.damage(Math.max(1, Math.min(h.dmg * mult, this.hp - this.maxHp * floor)), h.dir, false, h.heavy);
     if (!this.alive) return 'killed';
     if (h.burn) this.burnT = 3;
     this.knock.addScaledVector(h.dir, h.knock * 0.05);
@@ -331,7 +331,7 @@ export class Boss extends Enemy {
         a.play('loco', 0.3); p.speed = hs; p.fwd = 1; p.side = 0;
         if (a.cur.advance(p, dt, p.leg)) { this.game.audio.play('impact', { at: this.pos, vol: S === 'charge' ? 0.5 : 0.28, pitch: 0.7 }); this.game.camera.shake(S === 'charge' ? 0.22 : 0.1); this.game.particles.burst('dust', this.pos, 4, { speed: 1.5 }); }
       } else a.play('idle', 0.35);
-    } else if (S === 'recover' && a.done) a.play('idle', 0.4);
+    } else if ((S === 'recover' || S === 'intro') && a.done) a.play('idle', 0.4);
     a.update(dt);
   }
 }

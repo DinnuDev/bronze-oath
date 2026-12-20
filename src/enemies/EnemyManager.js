@@ -57,10 +57,10 @@ export class EnemyManager {
   anyEngaged() { return this.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state)); }
 
   update(dt) {
-    const pl = this.game.player;
+    const pl = this.game.player, eye = this.game.stage || pl.pos;
     for (const e of this.list) {
       // distance culling: far, unaware enemies sleep (no AI, no animation, not drawn)
-      const d = Math.hypot(e.pos.x - pl.pos.x, e.pos.z - pl.pos.z);
+      const d = Math.hypot(e.pos.x - eye.x, e.pos.z - eye.z);
       const asleep = d > (e.type === 'cyclops' ? 75 : 62) && ['idle', 'patrol', 'dormant'].includes(e.state) && e.alive;
       e.obj.visible = !asleep && !e.removed && (e.obj.visible || !e.dead);
       if (asleep) continue;

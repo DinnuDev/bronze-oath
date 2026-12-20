@@ -1,6 +1,7 @@
 import { LEVELS, ACTION_LABELS, DEFAULT_BINDINGS } from '../config/gameConfig.js';
 import { PRESETS } from '../config/graphicsConfig.js';
 import { WeaponManager } from '../weapons/WeaponManager.js';
+import { goLandscape } from '../core/Screen.js';
 import { SaveManager } from '../core/SaveManager.js';
 
 // All menu screens: title, level select, armory, settings, credits, pause, death,
@@ -23,6 +24,7 @@ export class UI {
       if (!b || b.disabled) return;
       this.game.audio.unlock();
       this.game.audio.play(b.dataset.act === 'back' ? 'uiBack' : 'ui');
+      if (['start', 'continue', 'play-level', 'begin'].includes(b.dataset.act)) goLandscape();
       this.act(b.dataset.act, b.dataset);
     });
     // tap anywhere outside the tablet, or press the interact key again, to put it down
@@ -43,7 +45,7 @@ export class UI {
     if (first && this.game.input.lastDevice !== 'touch') first.focus({ preventScroll: true });
     return this.layer.firstElementChild;
   }
-  hideAll() { this.layer.innerHTML = ''; this.layer.classList.remove('on'); this.current = null; this.game.touch?.show(this.game.state === 'playing' || this.game.state === 'cine'); }
+  hideAll() { this.layer.innerHTML = ''; this.layer.classList.remove('on'); this.current = null; this.game.touch?.show(this.game.state === 'playing'); }
   loading(on) { document.body.classList.toggle('loading', on); }
   note(text) { this.game.hud.toast(text); }
 
@@ -57,6 +59,7 @@ export class UI {
   act(a, d) {
     const g = this.game, save = g.save.data;
     switch (a) {
+      case 'begin': return g.playOpening();
       case 'start':
         if (g.save.hasSave && (save.levels.shores?.completed || save.progress.checkpoint || save.coins > 0)) return this.confirm('Start a new journey? Your current progress, coins and upgrades will be lost.', async () => { await g.save.reset(); g.player.hp = undefined; g.startLevel('shores'); });
         return g.startLevel('shores');
@@ -113,6 +116,14 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- title
+  /** first screen: one tap turns on sound, full screen and landscape, then the opening film plays */
+  showSplash() {
+    this.game.state = 'menu'; this.game.hud.hide();
+    this.screen('splash', `<h1 class="logo" data-act="begin"><span class="l1">BRONZE</span><span class="l2">OATH</span></h1><button class="tap" data-act="begin">${this.game.input.lastDevice === 'touch' ? 'Tap to begin' : 'Press Enter'}</button>`);
+    const el = this.layer.firstElementChild; el.dataset.act = 'begin';
+    el.querySelector('.tap').focus({ preventScroll: true });
+  }
+
   showTitle() {
     const g = this.game, save = g.save.data;
     g.state = 'menu';
@@ -133,7 +144,7 @@ export class UI {
           ${installable ? '<button class="btn ghost small" data-act="install">Install game</button>' : ''}
         </nav>
       </div>
-      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.1 · offline ready</span></div>`, { cls: 'title-screen' });
+      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.2 · offline ready</span></div>`, { cls: 'title-screen' });
   }
 
   showLevels() {

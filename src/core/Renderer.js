@@ -1,3 +1,4 @@
+import { measure } from './Screen.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -76,10 +77,7 @@ export class Renderer {
   get usePost() { return this.preset.bloom || this.preset.grade; }
 
   viewport() {
-    const vv = window.visualViewport;
-    const w = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
-    const h = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
-    return { w, h };
+    return measure();
   }
 
   resize(camera) {

@@ -1,3 +1,5 @@
+import { toView, view } from '../core/Screen.js';
+
 // Multi-touch HUD: floating analog stick on the left, action cluster on the right,
 // camera drag anywhere else on the right half. Each finger is tracked by pointerId.
 
@@ -30,16 +32,17 @@ export class TouchControls {
       if (this.stick) return;
       e.preventDefault();
       this.stickZone.setPointerCapture?.(e.pointerId);
-      const r = this.stickZone.getBoundingClientRect();
-      this.stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY };
-      this.base.style.left = (e.clientX - r.left) + 'px'; this.base.style.top = (e.clientY - r.top) + 'px';
+      const p = toView(e);
+      this.stick = { id: e.pointerId, ox: p.x, oy: p.y };
+      this.base.style.left = (p.x - this.stickZone.offsetLeft) + 'px'; this.base.style.top = (p.y - this.stickZone.offsetTop) + 'px';
       this.base.classList.add('active');
       input.touchPress('__move');
     });
     const moveStick = (e) => {
       if (!this.stick || e.pointerId !== this.stick.id) return;
       const R = this.radius;
-      let dx = e.clientX - this.stick.ox, dy = e.clientY - this.stick.oy;
+      const p = toView(e);
+      let dx = p.x - this.stick.ox, dy = p.y - this.stick.oy;
       const l = Math.hypot(dx, dy);
       if (l > R) { dx *= R / l; dy *= R / l; }
       this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -62,14 +65,14 @@ export class TouchControls {
     this.lookZone.addEventListener('pointerdown', (e) => {
       if (this.look) return;
       this.lookZone.setPointerCapture?.(e.pointerId);
-      this.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.look = { id: e.pointerId, ...toView(e) };
       input.lastDevice = 'touch';
     });
     this.lookZone.addEventListener('pointermove', (e) => {
       if (!this.look || e.pointerId !== this.look.id) return;
-      const s = 0.0055 * (game.settings.sensitivity ?? 1);
-      input.addLook((e.clientX - this.look.x) * s, (e.clientY - this.look.y) * s * 0.7 * (game.settings.invertY ? -1 : 1));
-      this.look.x = e.clientX; this.look.y = e.clientY;
+      const p = toView(e), s = 0.0055 * (game.settings.sensitivity ?? 1);
+      input.addLook((p.x - this.look.x) * s, (p.y - this.look.y) * s * 0.7 * (game.settings.invertY ? -1 : 1));
+      this.look.x = p.x; this.look.y = p.y;
     });
     const endLook = (e) => { if (this.look && e.pointerId === this.look.id) this.look = null; };
     this.lookZone.addEventListener('pointerup', endLook);
@@ -105,8 +108,7 @@ export class TouchControls {
     for (const b of this.el.querySelectorAll('.tb.down')) b.classList.remove('down');
   }
   layout() {
-    const h = window.visualViewport?.height || innerHeight, w = window.visualViewport?.width || innerWidth;
-    const s = Math.min(w, h);
+    const s = Math.min(view.w, view.h);
     this.radius = Math.max(42, Math.min(70, s * 0.12));
     this.el.style.setProperty('--u', Math.max(0.72, Math.min(1.25, s / 430)).toFixed(3));
   }

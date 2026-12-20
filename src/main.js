@@ -4,7 +4,10 @@ import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
 import './styles/main.css';
 import './styles/hud.css';
+import { measure } from './core/Screen.js';
 import { Game } from './core/Game.js';
+
+measure(); // landscape from the very first frame
 
 const boot = document.getElementById('boot');
 const fill = document.getElementById('boot-fill');
@@ -31,7 +34,7 @@ const game = new Game(document.getElementById('game'), document.getElementById('
 window.game = game;
 game.init(progress).then(() => {
   game.ui.deferredPrompt = deferred;
-  if (deferred) game.ui.showTitle();
+  if (deferred && game.ui.current === 'title') game.ui.showTitle();
   boot.classList.add('done');
   setTimeout(() => boot.remove(), 700);
 }).catch((err) => {

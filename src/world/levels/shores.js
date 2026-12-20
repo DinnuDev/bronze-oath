@@ -83,7 +83,7 @@ export default {
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     group.add(hemi, sun, sun.target);
     updaters.push(() => {
-      const p = game.player.pos;
+      const p = game.stage || game.player.pos;
       sun.target.position.set(Math.round(p.x), 0, Math.round(p.z));
       sun.position.copy(sun.target.position).addScaledVector(SUN, 70);
     });

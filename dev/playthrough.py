@@ -15,7 +15,7 @@ async def main(script, w=1280, h=720, q='high', touch=False):
         except Exception as e: print('TIMEOUT boot');print('\n'.join(logs[:12]));await pg.screenshot(path='/tmp/fail.png');return
         await pg.evaluate("""()=>{const g=game;g.renderer.r.setAnimationLoop(null);window.keys=(...k)=>{for(const a of ['up','down','left','right','sprint','block'])g.input.held.delete(a);for(const a of k)g.input.held.add(a)};
           window.tap=a=>g.input.pressedSet.add(a);window.step=(s,dt=1/60)=>g.debugStep(s-1e-6,dt);window.draw=()=>{g.renderer.render(g.scene,g.camera.cam,0.016)};
-          window.startG=async()=>{await g.startLevel('shores');g.state='playing';document.querySelectorAll('.story,.storycard').forEach(e=>e.remove())};window.info=()=>{const r=g.renderer.r;r.info.autoReset=false;r.info.reset();draw();return JSON.stringify(r.info.render)+' preset '+g.renderer.presetName}}""")
+          window.startG=async()=>{await g.startLevel('shores');g.director.active&&g.director.skip();g.state='playing';document.querySelectorAll('.story,.storycard').forEach(e=>e.remove())};window.info=()=>{const r=g.renderer.r;r.info.autoReset=false;r.info.reset();draw();return JSON.stringify(r.info.render)+' preset '+g.renderer.presetName}}""")
         for s in steps:
             if s[0]=='js':
                 r=await pg.evaluate(s[1]);
