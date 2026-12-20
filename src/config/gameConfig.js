@@ -126,6 +126,9 @@ export const ENEMIES = {
   },
 };
 
+// Health each enemy leaves behind: [how many, how much each]. A finisher adds one more.
+export const HEALTH_DROPS = { raider: [1, 12], bone: [1, 8], harpy: [1, 10], sentinel: [2, 15], bossPhase: [3, 15], bossStagger: [1, 15], bossFall: [4, 25] };
+
 // Chapter guardians. All fight with the Boss controller; body, weapon, pace and favourite moves differ.
 export const BOSSES = {
   cyclops: { name: 'Argeon, the Stone-Eyed', short: 'Argeon', title: 'Guardian of the Temple Court', body: 'cyclops', p2: 'Argeon grows furious', p3: 'Argeon calls the dead!' },
@@ -169,6 +172,6 @@ export const DEFAULT_BINDINGS = {
 export const ACTION_LABELS = {
   up: 'Move forward', down: 'Move back', left: 'Move left', right: 'Move right',
   attack: 'Attack (also left mouse)', heavy: 'Heavy attack (also middle mouse)', block: 'Block (also right mouse)',
-  dodge: 'Dodge', jump: 'Jump', sprint: 'Sprint', special: 'Wrath special', interact: 'Interact', javelin: 'Throw javelin', lock: 'Lock on to enemy',
+  dodge: 'Dodge', jump: 'Jump', sprint: 'Sprint', special: 'Wrath special', interact: 'Interact', javelin: 'Throw javelin', lock: 'Target: tap for next, hold to release',
   pause: 'Pause', weaponNext: 'Next weapon', camLeft: 'Turn camera left', camRight: 'Turn camera right',
 };

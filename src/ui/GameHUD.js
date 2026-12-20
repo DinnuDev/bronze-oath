@@ -227,6 +227,7 @@ export class GameHUD {
     for (const e of g.enemies.list) {
       if (!e.alive || e.def.boss || e.type === 'cyclops' || e.executing) continue;
       const d = Math.hypot(e.pos.x - pp.x, e.pos.z - pp.z);
+      if (g.javelins.target === e) this.marker(e, 'hp');
       if (d < (['idle', 'patrol', 'dormant'].includes(e.state) ? 13 : 22)) { const m = this.marker(e, 'hp'); m.shownT = Math.max(m.shownT, 0.2); }
     }
     for (const [e, m] of this.markers) {
@@ -234,7 +235,7 @@ export class GameHUD {
       if (!e.alive || e.removed) { this.removeMarker(e); continue; }
       v.copy(e.pos); v.y += (e.height || 1.8) * (e.obj.scale.y || 1) + 0.45;
       this.project(v, o);
-      const show = o.vis && (m.shownT > 0 || e.finishable || m.tel > 0 || m.lock);
+      const show = o.vis && (m.shownT > 0 || e.finishable || m.tel > 0 || m.lock || g.javelins.target === e);
       const locked = g.player.lockTarget === e; if (locked !== !!m.lock) { m.lock = locked; m.el.classList.toggle('lock', locked); }
       m.el.style.display = show ? '' : 'none';
       if (!show) continue;
@@ -242,9 +243,9 @@ export class GameHUD {
       if (hp !== m.hp) { m.hp = hp; m.fill.style.transform = `scaleX(${hp})`; }
       if (m.lag > hp) { m.lag = Math.max(hp, m.lag - dt * Math.max(0.35, (m.lag - hp) * 2.5)); m.lagEl.style.transform = `scaleX(${m.lag})`; }
       const k = Math.max(0.72, Math.min(1.1, 8 / Math.hypot(e.pos.x - cp.x, e.pos.z - cp.z)));
-      m.el.style.transform = `translate(${o.x}px, ${o.y}px) scale(${k.toFixed(3)})`;
+      m.el.style.transform = `translate(${o.x}px, ${Math.max(o.y, 46)}px) scale(${k.toFixed(3)})`; // high flyers stay marked at the top edge
       m.el.classList.toggle('fin', !!e.finishable);
-      const jav = g.javelins.target === e && e.pos.y > 1.2 && g.javelins.ammo > 0; if (jav !== !!m.jav) { m.jav = jav; m.el.classList.toggle('jav', jav); }
+      const jav = g.javelins.target !== e ? 0 : (e.def.flying && e.pos.y > 1.2) || g.javelins.aiming ? 2 : 1; if (jav !== (m.jav || 0)) { m.jav = jav; m.el.classList.toggle('jav', jav > 0); m.el.classList.toggle('hot', jav > 1); }
       m.el.classList.toggle('tel', m.tel > 0);
       m.hpEl.style.opacity = m.shownT > 0 ? 1 : 0;
     }

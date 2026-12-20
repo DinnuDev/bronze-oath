@@ -17,8 +17,8 @@ const ICON = {
   swap: svg('<path d="M10 17 H36 L29 10 M38 31 H12 L19 38"/>'),
 };
 // centre of each button, in units from the bottom corner on the attacking side, and its diameter
-const PLACE = { attack: [66, 66, 104], heavy: [172, 50, 68], block: [152, 124, 68], dodge: [78, 168, 68], jump: [246, 44, 56], javelin: [226, 112, 60], special: [160, 200, 64], lock: [86, 240, 48] };
-const NAME = { attack: 'Attack', heavy: 'Heavy attack', block: 'Block', dodge: 'Dodge', jump: 'Jump', javelin: 'Throw javelin', special: 'Wrath', lock: 'Lock on' };
+const PLACE = { attack: [66, 66, 104], heavy: [172, 50, 68], block: [152, 124, 68], dodge: [78, 168, 68], jump: [246, 44, 56], javelin: [226, 112, 60], special: [160, 200, 64], lock: [86, 242, 56] };
+const NAME = { attack: 'Attack', heavy: 'Heavy attack', block: 'Block', dodge: 'Dodge', jump: 'Jump', javelin: 'Throw javelin', special: 'Wrath', lock: 'Lock on, next target' };
 
 export class TouchControls {
   constructor(game, root) {
@@ -90,19 +90,26 @@ export class TouchControls {
     this.lookZone.addEventListener('pointercancel', endLook);
 
     for (const b of el.querySelectorAll('[data-a]')) {
-      const a = b.dataset.a; let drag = null;
+      const a = b.dataset.a; let drag = null, aim = null;
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault(); b.setPointerCapture?.(e.pointerId); b.classList.add('down');
         if (this.edit) { const p = toView(e), o = this.edit[a] || [0, 0]; if (PLACE[a]) drag = { x: p.x, y: p.y, o: [...o] }; return; }
-        input.touchPress(a); game.audio.unlock();
+        game.audio.unlock();
+        // javelin: a tap throws at the marked enemy; sliding sideways first changes who is marked, letting go throws
+        if (a === 'javelin') { aim = { x: toView(e).x }; game.javelins.aiming = true; b.classList.add('aiming'); return; }
+        input.touchPress(a);
         if (navigator.vibrate && game.settings.haptics !== false) try { navigator.vibrate(8); } catch { /* ignore */ }
       });
       b.addEventListener('pointermove', (e) => {
+        if (aim) { const x = toView(e).x, d = x - aim.x; if (Math.abs(d) > 30 * this.u) { aim.x = x; game.javelins.cycle(Math.sign(d)); if (navigator.vibrate && game.settings.haptics !== false) try { navigator.vibrate(5); } catch { /* ignore */ } } return; }
         if (!drag) return;
         const p = toView(e), u = this.u, side = game.settings.leftHanded ? 1 : -1;
         this.edit[a] = [drag.o[0] + side * (p.x - drag.x) / u, drag.o[1] - (p.y - drag.y) / u]; this.layout();
       });
-      const up = () => { b.classList.remove('down'); if (drag) { drag = null; return; } input.touchRelease(a); };
+      const up = (e) => {
+        b.classList.remove('down');
+        if (aim) { aim = null; game.javelins.aiming = false; b.classList.remove('aiming'); if (e.type === 'pointerup' && game.state === 'playing') { input.touchPress(a); input.touchRelease(a); } return; }
+        if (drag) { drag = null; return; } input.touchRelease(a); };
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     }

@@ -296,8 +296,8 @@ export class UI {
 
   controlsCheat() {
     const b = this.game.input.bindings, k = (a) => keyName(b[a][0]);
-    if (this.game.input.lastDevice === 'touch') return '<p class="hint">Left thumb moves, full tilt sprints. Drag the other side to look. Hold attack to keep swinging. Move or resize buttons in Settings, under Controls.</p>';
-    return `<p class="hint">${k('up')}${k('left')}${k('down')}${k('right')} move · Mouse look · LMB/${k('attack')} attack · MMB/${k('heavy')} heavy · RMB/${k('block')} block · ${k('dodge')} dodge · ${k('jump')} jump · ${k('special')} wrath · ${k('javelin')} javelin · ${k('interact')} interact · ${k('sprint')} sprint</p>`;
+    if (this.game.input.lastDevice === 'touch') return '<p class="hint">Left thumb moves, full tilt sprints. Drag the other side to look. Hold attack to keep swinging. Target button: tap for the next enemy, hold to let go. Slide on the javelin to choose who it hits. Move or resize buttons in Settings, under Controls.</p>';
+    return `<p class="hint">${k('up')}${k('left')}${k('down')}${k('right')} move · Mouse look · LMB/${k('attack')} attack · MMB/${k('heavy')} heavy · RMB/${k('block')} block · ${k('dodge')} dodge · ${k('jump')} jump · ${k('special')} wrath · ${k('javelin')} javelin · ${k('lock')} next target · ${k('interact')} interact · ${k('sprint')} sprint</p>`;
   }
 
   showDeath() {

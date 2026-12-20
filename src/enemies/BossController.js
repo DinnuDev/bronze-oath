@@ -223,6 +223,7 @@ export class Boss extends Enemy {
     this.phase = p;
     this.speedMul = (p === 2 ? 1.12 : 1.3) * (this.boss.pace ? 1.04 : 1);
     this.setState('phase'); this.phaseBlast = false;
+    g.level.dropHealth(this.pos, 'bossPhase'); // a chance to recover before he gets worse
     this.anim.play('roar', 0.2, { restart: true, speed: 1.3 });
     g.audio.play('roar', { at: this.pos, vol: 1.3, pitch: p === 3 ? 0.85 : 1 });
     this.iris.material.color.set(p === 3 ? this.boss.rage || 0xff2010 : this.boss.glow || 0xff6a20);
@@ -298,6 +299,7 @@ export class Boss extends Enemy {
     if (this.poise <= 0 && this.isInterruptible() && this.state !== 'stunned') {
       this.setState('stagger'); this.anim.play('dazed', 0.2);
       this.game.hud.floatText(this.pos, 'Staggered', 'stagger', 5);
+      this.game.level.dropHealth(this.pos, 'bossStagger');
       this.game.audio.play('roar', { at: this.pos, vol: 0.5, pitch: 1.5 });
       return 'stagger';
     }
