@@ -5,7 +5,7 @@ async def main():
         b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
         c=await b.new_context(viewport={'width':844,'height':390},has_touch=True,is_mobile=True,service_workers='block');pg=await c.new_page();L=[];ev=pg.evaluate
         pg.on('pageerror',lambda e:L.append('PE '+str(e)+(e.stack or '')[:400]));pg.on('console',lambda m:L.append(m.text[:300]) if m.type in('error','warning') and 'GPU' not in m.text and 'GL Driver' not in m.text else None)
-        await pg.add_init_script("localStorage.setItem('bronze-oath-settings',JSON.stringify({preset:'low'}))")
+        await pg.add_init_script("localStorage.setItem('bronze-oath-settings',JSON.stringify({preset:'low'}));Element.prototype.requestFullscreen=()=>Promise.reject(0)")
         await pg.goto('http://localhost:4173/');await pg.wait_for_function('window.game&&game.ui&&game.ui.current==="splash"',timeout=120000)
         await ev("()=>{const g=game;g.renderer.r.setAnimationLoop(null);const rr=g.renderer.render.bind(g.renderer);g.renderer.render=()=>{};window.shoot=()=>rr(g.scene,g.camera.cam,1/60);window.frames=n=>{for(let i=0;i<n;i++){g.clock.getDelta=()=>1/60;g.frame()}};window.clr=()=>{for(const e of g.enemies.list)if(e.type!=='cyclops'){e.alive=false;e.removed=true}}}")
         async def shoot(f):
