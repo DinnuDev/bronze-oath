@@ -5,6 +5,7 @@ import '@fontsource/cormorant-garamond/500-italic.css';
 import './styles/main.css';
 import './styles/hud.css';
 import { measure } from './core/Screen.js';
+import { Updater } from './core/Updater.js';
 import { Game } from './core/Game.js';
 
 measure(); // landscape from the very first frame
@@ -19,12 +20,10 @@ function progress(f, text) {
   return new Promise((r) => requestAnimationFrame(() => r()));
 }
 
-// PWA: install prompt + offline service worker (only where the page is allowed to register one)
+// PWA: install prompt + offline play with automatic updates (src/core/Updater.js)
 let deferred = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; if (window.game?.ui) { window.game.ui.deferredPrompt = e; if (window.game.ui.current === 'title') window.game.ui.showTitle(); } });
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* sandboxed or unsupported: game still runs online */ }); });
-}
+const updater = new Updater();
 // Installed (standalone/fullscreen) apps: ask for landscape where the platform allows it. Never required.
 if (matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) {
   try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch { /* unsupported */ }
@@ -32,8 +31,13 @@ if (matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches
 
 const game = new Game(document.getElementById('game'), document.getElementById('ui'));
 window.game = game;
+game.updater = updater;
+// safe = nothing to lose: still loading, or on the opening or title screen
+updater.safe = () => !game.ui || ['splash', 'title', null, undefined].includes(game.ui.current) && ['boot', 'menu'].includes(game.state);
+updater.onReady = () => { if (game.hud && game.state === 'playing') game.hud.toast('Update downloaded. It installs at the main menu.', 'ok'); };
 game.init(progress).then(() => {
   game.ui.deferredPrompt = deferred;
+  if (updater.justUpdated()) game.ui.updated();
   if (deferred && game.ui.current === 'title') game.ui.showTitle();
   boot.classList.add('done');
   setTimeout(() => boot.remove(), 700);

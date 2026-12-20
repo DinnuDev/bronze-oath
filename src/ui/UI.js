@@ -89,6 +89,7 @@ export class UI {
       case 'buy-ability': return this.armoryResult(WeaponManager.buyAbility(save, d.id), 'abilities');
       // settings
       case 'tab-settings': return this.showSettings(d.tab);
+      case 'check-update': return this.checkUpdate();
       case 'edit-layout': return g.touch.startEdit(() => this.showSettings('controls'));
       case 'rebind': return this.captureKey(d.action);
       case 'reset-keys': g.input.resetBindings(); g.applySettings(); return this.showSettings('controls');
@@ -117,6 +118,18 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- title
+  updated() {
+    const n = document.createElement('div'); n.className = 'updated-note'; n.textContent = `Updated to version ${__VERSION__}`;
+    this.root.appendChild(n); setTimeout(() => n.remove(), 5000);
+  }
+  async checkUpdate() {
+    const u = this.game.updater, b = this.layer.querySelector('[data-act=check-update]');
+    if (!u?.reg) { b.textContent = 'Not available here'; return; }
+    b.textContent = 'Checking…'; u.last = 0; await u.check();
+    if (u.reg.installing) { b.textContent = 'Downloading…'; const w = u.reg.installing; await new Promise((ok) => { w.addEventListener('statechange', () => w.state !== 'installing' && ok()); }); }
+    if (b.isConnected) b.textContent = u.ready || u.reg.waiting ? 'Ready: installs at the main menu' : 'Up to date';
+  }
+
   /** first screen: one tap turns on sound, full screen and landscape, then the opening film plays */
   showSplash() {
     this.game.state = 'menu'; this.game.hud.hide();
@@ -128,6 +141,7 @@ export class UI {
   showTitle() {
     const g = this.game, save = g.save.data;
     g.state = 'menu';
+    setTimeout(() => g.updater?.tryApply(), 600);
     g.hud.hide();
     const canContinue = g.save.hasSave && (save.progress.checkpoint || Object.keys(save.levels).length);
     const installable = !!this.deferredPrompt;
@@ -145,7 +159,7 @@ export class UI {
           ${installable ? '<button class="btn ghost small" data-act="install">Install game</button>' : ''}
         </nav>
       </div>
-      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v1.3 · offline ready</span></div>`, { cls: 'title-screen' });
+      <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v${__VERSION__} · offline ready</span></div>`, { cls: 'title-screen' });
   }
 
   showLevels() {
@@ -228,7 +242,8 @@ export class UI {
         <div class="row"><button class="btn small ghost" data-act="reset-keys">Reset keys</button></div>
         <p class="hint">Mouse: left button attacks, right button blocks, middle button heavy attack, wheel switches weapon. Gamepads are supported.</p>`;
     } else {
-      body = `<div class="set"><label>Saved progress</label><button class="btn small danger" data-act="reset-save">Erase save</button></div>
+      body = `<div class="set"><label>Version ${__VERSION__}${g.updater?.ready ? ' (update ready)' : ''}</label><button class="btn small ghost" data-act="check-update">Check for updates</button></div>
+        <div class="set"><label>Saved progress</label><button class="btn small danger" data-act="reset-save">Erase save</button></div>
         <p class="hint">Progress is stored on this device only. Settings: browser storage · Save: ${g.save.mode === 'idb' ? 'IndexedDB' : g.save.mode === 'ls' ? 'local storage' : 'memory only (this frame blocks storage)'}.</p>`;
     }
     const tabs = [['graphics', 'Graphics'], ['audio', 'Audio'], ['controls', 'Controls'], ['game', 'Game']].map(([id, n]) => `<button class="tab ${tab === id ? 'on' : ''}" data-act="tab-settings" data-tab="${id}">${n}</button>`).join('');
