@@ -9,6 +9,15 @@ const LEVEL_MODULES = {
 };
 
 const tmp = new THREE.Vector3();
+let glowTex;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return (glowTex = new THREE.CanvasTexture(c));
+}
 
 export class LevelManager {
   constructor(game) {
@@ -29,6 +38,15 @@ export class LevelManager {
     Object.assign(this, built);
     g.scene.add(this.group);
     this.updaters = built.updaters || [];
+    // everything static, with its bounds, for distance culling (the haze hides the cut)
+    this.statics = [];
+    this.group.updateMatrixWorld(true);
+    this.group.traverse((o) => {
+      if (!(o.isMesh || o.isInstancedMesh) || o.material.isShaderMaterial || o.frustumCulled === false || o.geometry.attributes.aW) return;
+      let s; if (o.isInstancedMesh) { o.computeBoundingSphere(); s = o.boundingSphere.clone().applyMatrix4(o.matrixWorld); } else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); s = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld); }
+      this.statics.push({ o, s, cast: o.castShadow, big: s.radius > 14 });
+    });
+    this.cullT = 0;
     this.encounters.forEach((e) => { e.active = false; e.cleared = false; e.wave = 0; e.enemies = []; });
     return this;
   }
@@ -111,6 +129,15 @@ export class LevelManager {
     const g = this.game, pl = g.player;
     if (this.stats && g.state === 'playing') this.stats.time += dt;
     for (const u of this.updaters) u(dt, g.time);
+    if ((this.cullT -= dt) <= 0 || g.state === 'menu') {
+      this.cullT = 0.2;
+      const c = g.camera.cam.position, q = g.renderer.preset;
+      for (const t of this.statics) {
+        const d = Math.hypot(t.s.center.x - c.x, t.s.center.z - c.z) - t.s.radius;
+        t.o.layers.mask = d < q.drawDist * (t.big ? 1.35 : 1) ? 1 : 0; // layers, so gameplay visibility flags stay untouched
+        t.o.castShadow = t.cast && d < q.shadowDist;
+      }
+    }
     // gates
     for (const gate of Object.values(this.gates)) {
       gate.v += (gate.target - gate.v) * Math.min(1, dt * 3);
@@ -130,6 +157,13 @@ export class LevelManager {
       }
       if (e.active) {
         const alive = e.enemies.filter((en) => en.alive).length;
+        // safety net: a locked arena must always be winnable, so stragglers that end up out of reach come back
+        if (e.lock?.length) for (const en of e.enemies) {
+          if (!en.alive) continue;
+          const far = Math.hypot(en.pos.x - pl.pos.x, en.pos.z - pl.pos.z) > 24 || !g.world.inWalk(en.pos.x, en.pos.z, -0.5);
+          en.lostT = far ? (en.lostT || 0) + dt : 0;
+          if (en.lostT > 5) { en.lostT = 0; en.pos.x = THREE.MathUtils.clamp(pl.pos.x, -5, 5); en.pos.z = pl.pos.z + (pl.pos.z - en.pos.z > 0 ? -6 : 6); g.world.resolve(en.pos, en.radius); g.particles.burst('smoke', en.pos, 16, { size: 1 }); }
+        }
         if (alive === 0) {
           if (e.wave + 1 < e.waves.length) {
             e.waitT = (e.waitT ?? 1.2) - dt;
@@ -154,7 +188,9 @@ export class LevelManager {
     // pickups
     this.updatePickups(dt);
     // interact prompt
-    const it = this.nearestInteractable(pl);
+    const threat = g.enemies.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state) && Math.hypot(e.pos.x - pl.pos.x, e.pos.z - pl.pos.z) < 12);
+    this.canInteract = !threat && pl.alive && g.state === 'playing';
+    const it = this.canInteract ? this.nearestInteractable(pl) : null;
     g.hud.prompt(it ? it.prompt : null);
     // laurels spin
     for (const l of this.laurels) if (l.obj.visible) {
@@ -163,7 +199,7 @@ export class LevelManager {
       if (Math.random() < 0.15) g.particles.burst('gold', l.obj.position, 1, { speed: 0.5, size: 0.05 });
     }
     // zone atmosphere
-    this.updateAtmosphere(dt, pl.pos.z);
+    this.updateAtmosphere(this.snapAir ? 99 : dt, (g.stage || pl.pos).z); this.snapAir = false;
   }
 
   updateAtmosphere(dt, z) {
@@ -219,6 +255,7 @@ export class LevelManager {
     g.audio.play('checkpoint');
     g.particles.burst('spirit', tmp.set(c.x, 1, c.z), 40);
     g.hud.toast('Checkpoint — the eternal flame burns', 'ok');
+    g.checkpointScene();
   }
 
   // ---------------------------------------------------------------- pickups
@@ -232,12 +269,13 @@ export class LevelManager {
     const g = this.game;
     let obj;
     if (kind === 'coin') {
-      obj = this.coinPool.pop() || new THREE.Mesh(g.assets.geometry('coin', () => new THREE.CylinderGeometry(0.14, 0.14, 0.03, 14).rotateX(Math.PI / 2)), g.assets.mat.gold);
+      obj = this.coinPool.pop() || new THREE.Mesh(g.assets.geometry('coin', () => new THREE.CylinderGeometry(0.1, 0.1, 0.022, 24).rotateX(Math.PI / 2)), g.assets.mat.gold);
     } else {
-      const color = kind === 'health' ? 0xff3040 : 0xff8a20;
-      obj = new THREE.Mesh(g.assets.geometry('orb', () => new THREE.SphereGeometry(0.2, 14, 10)), new THREE.MeshBasicMaterial({ color }));
-      const halo = new THREE.Mesh(g.assets.geometry('orbHalo', () => new THREE.SphereGeometry(0.32, 14, 10)), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false }));
-      obj.add(halo);
+      // a small glass ember with a soft halo
+      const color = kind === 'health' ? 0xff2a38 : 0xff8a20;
+      obj = new THREE.Mesh(g.assets.geometry('orb', () => new THREE.SphereGeometry(0.1, 20, 14)), (this.orbMat ||= {})[kind] ||= new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0 }));
+      const halo = new THREE.Sprite((this.haloMat ||= {})[kind] ||= new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.setScalar(0.75); obj.add(halo);
     }
     obj.position.set(pos.x, (pos.y || 0) + 1, pos.z);
     obj.visible = true;
@@ -313,6 +351,7 @@ export class LevelManager {
     return best;
   }
   tryInteract(pl) {
+    if (!this.canInteract || performance.now() - (this.game.ui.loreClosed || 0) < 350) return false;
     const it = this.nearestInteractable(pl);
     if (!it) return false;
     pl.facing = Math.atan2(it.x - pl.pos.x, it.z - pl.pos.z);
@@ -328,11 +367,15 @@ export class LevelManager {
     this.bossState = 'done';
     this.cleared.add('boss');
     for (const id of this.bossDef.lock) this.setGate(this.gates[id], false);
-    g.after(3.5, () => {
-      this.dropLoot(boss.pos, 40, 1, 0);
-      this.altarReady = true; this.updateAltar();
-      g.hud.objective('Claim the Oath at the altar');
-    });
+    this.lootAt = boss.pos;
+  }
+  /** after the boss scene: the wreath appears and his hoard scatters */
+  freeAltar() {
+    const g = this.game;
+    if (this.altarReady) return;
+    this.altarReady = true; this.updateAltar();
+    this.dropLoot(this.lootAt, 40, 1, 0);
+    g.hud.objective('Claim the Oath at the altar');
   }
 
   summonAdds(boss) {

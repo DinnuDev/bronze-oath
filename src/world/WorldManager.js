@@ -14,6 +14,20 @@ export class WorldManager {
   }
 
   addWalk(x0, x1, z0, z1) { this.walk.push({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1) }); }
+  /**
+   * Walk areas are shrunk by the character's radius so nobody clips a cliff. Two areas that merely touch
+   * would each stop short of the shared edge, leaving an uncrossable strip between them. Call this once all
+   * areas are added: it lays a doorway area across every shared edge, overlapping both sides.
+   */
+  linkWalks(reach = 4) {
+    const base = this.walk.slice(), e = 0.01;
+    for (let i = 0; i < base.length; i++) for (let j = i + 1; j < base.length; j++) {
+      const a = base[i], b = base[j];
+      const x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), z0 = Math.max(a.z0, b.z0), z1 = Math.min(a.z1, b.z1);
+      if (Math.abs(z1 - z0) < e && x1 - x0 > 1) this.walk.push({ x0, x1, z0: Math.max(Math.min(a.z0, b.z0), z0 - reach), z1: Math.min(Math.max(a.z1, b.z1), z0 + reach), link: true });
+      else if (Math.abs(x1 - x0) < e && z1 - z0 > 1) this.walk.push({ z0, z1, x0: Math.max(Math.min(a.x0, b.x0), x0 - reach), x1: Math.min(Math.max(a.x1, b.x1), x0 + reach), link: true });
+    }
+  }
   addCircle(x, z, r, cam = true) { const c = { x, z, r, cam, active: true }; this.circles.push(c); return c; }
   addBox(x0, x1, z0, z1, h = Infinity, cam = true) { const b = { x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), h, cam, active: true }; this.boxes.push(b); return b; }
   addGate(x0, x1, z0, z1) { const g = { x0, x1, z0, z1, active: false }; this.gates.push(g); return g; }

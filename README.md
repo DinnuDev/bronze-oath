@@ -2,7 +2,7 @@
 
 An original 3D hack-and-slash action game for the browser, set in a mythic ancient Greek world. You play Kallias, the last shield of the shore-watch. You fight raiders, the walking dead, bronze sentinels and harpies up a burning coast to face **Argeon, the Stone-Eyed**, a three-phase cyclops.
 
-The game is inspired by the classic mobile action adventures of the Java ME era: a lone warrior, melee combos, block and dodge, upgrades and a boss at the end of each chapter. It is its own game with its own name, characters, story, levels, art and music. It uses nothing from any existing game.
+The game is inspired by the classic mobile action adventures of the Java ME era: a lone warrior, melee combos, block and dodge, upgrades and a boss at the end of each chapter. It is its own game with its own name, characters, story, levels, art and music. It uses nothing from any existing game. Characters, armour, weapons and architecture are modelled in Blender (scripts in `tools/blender`), over CC0 base assets listed under *Asset sources*.
 
 This release is a **vertical slice**: Chapter I is complete and the campaign structure for Chapters II–VI is already in place.
 
@@ -25,15 +25,17 @@ src/
   core/
     Game.js                Game loop, states, hit-stop / slow motion, level flow, boss & completion events
     Renderer.js            WebGL renderer, bloom + colour-grade post FX, adaptive resolution, IBL environment
-    AssetManager.js        Procedural PBR textures (albedo + normal + roughness), shared materials, geometry cache
+    AssetManager.js        Loads GLBs, baked atlases, tiling PBR surfaces and motion data; shared materials
     InputManager.js        Keyboard (remappable), mouse + pointer lock, gamepad, touch bridge
     AudioManager.js        Procedural SFX + adaptive 3-layer score (explore / combat / boss), reverb
     SaveManager.js         IndexedDB saves (localStorage fallback), versioned data + migrations, settings
     PerformanceManager.js  Frame-time monitor driving dynamic resolution
   characters/
-    Rig.js                 Joint skeleton, keyframe + procedural clips, crossfade blending, upper-body overlay
-    Anims.js               Hero and enemy animation library (35+ clips)
-    Models.js              Procedural models: hero, raider, bone warrior, sentinel, harpy, cyclops, weapons, shields
+    Rig.js                 Skinned rig, quaternion blending, stride-matched locomotion, overlays, time-warped clips, flinch spring
+    Anims.js               Per-character animation sets (66 motion-library clips)
+    LegacyAnims.js, EulerClips.js  Hand-keyed creature moves (stomp, kneel, hover)
+    Cape.js                Verlet cloth cape
+    Models.js              Assembles skinned characters, weapons and shields
   player/Player.js         State-machine controller: locomotion, combos, heavy, block/parry, bash, dodge, jump, special, finisher
   enemies/
     Enemy.js               Ground AI: idle/patrol/alert/approach/engage/windup/strike/recover/retreat/block/hurt/stagger/dead
@@ -56,7 +58,9 @@ src/
     GameHUD.js             Health/wrath bars, coins, laurels, boss bar, objectives, toasts, damage numbers, markers
     TouchControls.js       Multi-touch stick, action cluster, drag-to-look
   styles/main.css, hud.css
-dev/                       Test tools (pose viewer, scripted Playwright play-tests)
+tools/blender/             Blender (bpy) pipeline that authors every model, texture atlas and animation file
+public/models/             Its output, packed for the web (GLB + WebP + int16 animation data)
+dev/                       Test tools (scripted Playwright play-tests)
 ```
 
 ## Install & run
@@ -92,6 +96,7 @@ Deploy `dist/` to any static host. The service worker needs HTTPS or localhost. 
 | Interact | E | Hand button (appears when needed) | – |
 | Sprint | Shift | Stick at full tilt | L3 |
 | Next weapon | Tab, mouse wheel | ⇄ button | D-pad |
+| Lock on | T or R | Crosshair button | R3 |
 | Pause | Esc, P | Pause button | Start |
 
 You can remap every keyboard action in **Settings → Controls**, and swap Space between dodge and jump there too.
@@ -100,7 +105,9 @@ You can remap every keyboard action in **Settings → Controls**, and swap Space
 
 - **Combos.** Press attack again during the combo window to chain. Each weapon has its own combo length, speed, reach and arc. Heavy attacks break guards and have super-armour.
 - **Block** reduces damage from the front. Learn **Perfect Guard** to parry by blocking just before a hit, which staggers the attacker.
-- **Dodge** rolls you through attacks with invulnerability frames. **Phalanx Step** allows a second dodge straight after the first.
+- **Dodge** reads your input: steer and you roll, sidestep when you push sideways next to an enemy, and hop back with no direction held. All have invulnerability frames. **Phalanx Step** allows a second dodge straight after the first.
+- **Attacks close the gap.** Swings turn and step in to reach the enemy you point at (or have locked), and land on the exact frame the blade connects. Moving, blocking, dodging or attacking again cuts the follow-through short.
+- **Committed enemies don't flinch.** Once a blow is nearly released, only heavy hits and combo finishers stop it. Finishers knock light enemies off their feet.
 - **Stagger and finish.** Breaking an enemy's poise staggers it. A staggered enemy that is badly hurt shows a gold ✦, and attacking it then executes it.
 - **Wrath** fills as you deal and take damage. Spend it on a leaping area slam.
 - **Enemies telegraph** with a glowing weapon and a "!" marker, which turns red for heavy or unblockable attacks. Only one or two enemies commit to an attack at a time.
@@ -115,12 +122,17 @@ There are three golden laurels to find: one in a cove behind the beach rocks, on
 
 | Asset | Source / licence |
 |---|---|
-| 3D models, rigs and animations | Original. Built procedurally in `characters/Models.js`, `characters/Anims.js` and `world/Environment.js` |
-| Textures (marble, stone, sand, basalt, bronze, leather, cloth, skin, bone, paving) | Original. Generated at runtime in `core/AssetManager.js` (albedo, normal and roughness maps) |
-| Music and sound effects | Original. Synthesised at runtime with the Web Audio API in `core/AudioManager.js` |
-| App icons | Original. Generated for this project |
+| Armour, clothing, helmets, weapons, shields, skeleton warrior, cyclops features, harpy plumage | Original, modelled and baked in Blender by `tools/blender/build_characters.py` |
+| Human base body, joints and skin weights | [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh and targets, CC0 |
+| Animations | Universal Animation Library 1 & 2 by [Quaternius](https://quaternius.com), CC0, retargeted by `tools/blender/retarget.py`. Stomp, kneel and hover are original |
+| Temple, columns, tholos, ships, camp, props | Original, modelled in `tools/blender/build_environment.py` |
+| Boulders, cliffs, olive tree trunk, surface textures | Photoscans from [Poly Haven](https://polyhaven.com), CC0, decimated and resized |
+| Music and sound effects | Original. Synthesised at runtime with the Web Audio API |
+| App icons | Original |
 | Fonts | Cinzel and Cormorant Garamond from `@fontsource`, SIL Open Font License 1.1 |
 | Engine | three.js (MIT) |
+
+To rebuild the assets: `pip install bpy==5.2.6 scipy scikit-image opencv-python-headless pillow`, point `MH_DATA`, `UAL` and `POLYHAVEN` at the source downloads, run the three `build_*/export_anims.py` scripts, then `node tools/blender/pack.mjs`.
 
 ## Testing checklist
 
@@ -132,19 +144,32 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - [x] Attack combos, heavy attack, blocking (chip damage), dodge roll
 - [x] Enemy AI: patrol, alert, circling, attack tokens, telegraphs, guarding, retreat, flying dives
 - [x] Enemy damage, stagger, finisher, death + loot; player damage, death screen and respawn at checkpoint
+- [x] Full chapter run by a scripted player at 60 steps/s: beach, all four encounters, three-phase boss, altar (`dev/playthrough.json`)
 - [x] Locked arena waves and fire gates; checkpoint save to IndexedDB
 - [x] Boss intro cinematic, phase transitions, defeat sequence, altar, level-complete screen and rank
 - [x] Progress saved (coins, laurels, weapons, upgrades, completed levels)
 - [x] Production build, service-worker precache (38 files), offline reload and offline play
-- [x] Touch HUD in landscape and portrait; no rotate-device message anywhere
+- [x] Always landscape: an upright phone gets a turned layout, never a rotate-device message
 - [ ] On real devices: performance on a mid-range phone, the iOS Safari "Add to Home Screen" install, and gamepads. These couldn't be tested here and still need a pass on hardware
 
 ## Known limitations
 
-- **Characters are procedural, not GLTF.** No licensed or original sculpted GLB models were available. The characters are instead built from many shaped primitives (lathed armour, extruded blades and crests) on a joint skeleton, and every animation clip is authored in code with crossfade blending. They are clearly not placeholder cubes, but they are stylised and fall well short of the 20k–60k-triangle sculpted look in the brief. The rig and animation layer is isolated (`characters/`), so skinned GLB models can replace it without touching gameplay code.
-- **Textures are procedural (256 px tiles)** rather than 2K authored maps.
 - **Only Chapter I is playable.** Chapters II–VI appear in level select as "Coming soon".
-- **Draw calls** are about 450 at the busiest view on High because each character is made of several meshes. Low preset turns shadows and post-processing off to roughly halve that. Merging characters into skinned meshes would be the next optimisation.
-- **Graphics preset changes** to shadow-map size and anti-aliasing fully apply after a reload.
+- **Download size** is about 26 MB of models, textures and animation, cached for offline play after the first visit.
+- **Scene weight** (measured, including shadows): roughly 2.5 M triangles on High, 1.2 M on Medium, 0.9 M on Low. Low and Medium load lighter models. Frame rate on real phones still needs checking.
+- **Graphics preset changes** to model detail, shadow-map size and anti-aliasing fully apply after a reload.
 - **Orientation.** On iOS, landscape can't be locked programmatically, so the game adapts to portrait instead of asking you to rotate.
 - **Embedded preview.** When the game runs inside a sandboxed preview frame (such as a hosted artifact page), service workers and sometimes IndexedDB are blocked by that frame. The game still runs, but offline install and persistent saves need a normal deployment.
+
+## Performance notes
+
+- `src/world/LightPool.js` keeps a constant number of real point lights (1 / 2 / 4 by preset) and moves them to the strongest nearby emitters. Add new glows as an `Emitter`, not a `THREE.PointLight`: changing the light count recompiles every material mid-fight.
+- `Game.prewarm()` draws each enemy type and pickup once behind the loading screen, so nothing compiles on the first hit.
+- Hits use per-character `hitLag`; the global hitstop is reserved for the biggest blows.
+- Models live in `public/models` (not `assets`) so that they are revalidated rather than cached as immutable.
+
+## Landscape, cutscenes and hit feedback
+
+- `src/core/Screen.js`: on a handheld held upright, `#app` is turned 90 degrees; the first tap also asks for full screen and a landscape lock where the browser has it. Convert pointer positions with `toView(e)`, and size UI in `cqw`/`cqh` (container units), never `vw`/`vh`.
+- `src/cinema/`: `Director.js` plays shots, `scenes.js` holds the story (opening, prologue, eternal flame, Argeon, his fall, ending). Every scene can be skipped; story scenes play once per journey.
+- `src/ui/GameHUD.js`: enemy health bars, damage numbers, hit counter, and the red arc that points to an attacker.

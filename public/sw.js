@@ -4,7 +4,7 @@ self.__PRECACHE__ = [];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(VERSION).then((cache) => cache.addAll(self.__PRECACHE__.length ? self.__PRECACHE__ : ['./']))
+    caches.open(VERSION).then((cache) => cache.addAll((self.__PRECACHE__.length ? self.__PRECACHE__ : ['./']).map((u) => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });

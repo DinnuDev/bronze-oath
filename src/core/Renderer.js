@@ -1,3 +1,4 @@
+import { measure } from './Screen.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -10,8 +11,8 @@ import { PRESETS } from '../config/graphicsConfig.js';
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uSat: { value: 1.08 }, uContrast: { value: 1.06 },
-    uTint: { value: new THREE.Color(1.03, 1.0, 0.95) },
+    uSat: { value: 1.04 }, uContrast: { value: 1.06 },
+    uTint: { value: new THREE.Color(1.01, 1.0, 0.985) },
     uVignette: { value: 0.9 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 0.1, 0.05) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
@@ -50,9 +51,9 @@ export class Renderer {
     r.shadowMap.type = THREE.PCFShadowMap;
     this.scale = 1;
     this.flash = 0;
-    this.composer = new EffectComposer(r);
+    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.preset.msaa || 0 }));
     this.renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 1.15);
     this.grade = new ShaderPass(GradeShader);
     this.output = new OutputPass();
     this.composer.addPass(this.renderPass);
@@ -76,10 +77,7 @@ export class Renderer {
   get usePost() { return this.preset.bloom || this.preset.grade; }
 
   viewport() {
-    const vv = window.visualViewport;
-    const w = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
-    const h = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
-    return { w, h };
+    return measure();
   }
 
   resize(camera) {
@@ -102,6 +100,9 @@ export class Renderer {
   }
 
   render(scene, camera, dt) {
+    const every = this.preset.shadowEvery || 1, sm = this.r.shadowMap;
+    sm.autoUpdate = every === 1;
+    if (every > 1 && (this.frameN = (this.frameN || 0) + 1) % every === 0) sm.needsUpdate = true;
     this.flash = Math.max(0, this.flash - dt * 2.5);
     if (this.usePost) {
       this.grade.uniforms.uFlash.value = this.flash;

@@ -9,9 +9,9 @@ export class CameraController {
     this.cam = camera;
     this.settings = settings;
     this.yaw = Math.PI;      // camera sits at target + (sin yaw, .., cos yaw) * dist
-    this.pitch = 0.36;
-    this.dist = 6.4;
-    this.baseDist = 6.4;
+    this.pitch = 0.27;
+    this.dist = 5.3;
+    this.baseDist = 5.3;
     this.target = new THREE.Vector3();
     this.smoothTarget = new THREE.Vector3();
     this.trauma = 0;
@@ -29,15 +29,17 @@ export class CameraController {
   snapBehind(facing) { this.yaw = facing + Math.PI; }
 
   /** Plays a camera move from -> to looking at `look` over dur seconds. */
-  cinematic(from, to, look, dur, lookTo = null) {
+  cinematic(from, to, look, dur, lookTo = null, { fov = 0, steady = false } = {}) {
     this.mode = 'cine';
-    this.cine = { from: from.clone(), to: to.clone(), look: look.clone(), lookTo: (lookTo || look).clone(), t: 0, dur };
+    this.cine = { from: from.clone(), to: to.clone(), look: look.clone(), lookTo: (lookTo || look).clone(), t: 0, dur, steady };
+    this.setFov(fov || this.baseFov);
   }
   orbit(center, radius, height, speed = 0.15) {
-    this.mode = 'orbit';
+    this.mode = 'orbit'; this.setFov(this.baseFov);
     this.orbitCfg = { center: center.clone(), radius, height, speed, a: this.orbitCfg?.a ?? 0.6 };
   }
-  follow() { this.mode = 'follow'; this.cine = null; }
+  follow() { this.mode = 'follow'; this.cine = null; this.setFov(this.baseFov); }
+  setFov(v) { if (v && Math.abs(this.cam.fov - v) > 0.01) { this.cam.fov = v; this.cam.updateProjectionMatrix(); } }
 
   updateFov(aspect) {
     // keep a comfortable horizontal field of view on tall (portrait) windows
@@ -47,7 +49,8 @@ export class CameraController {
       const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(vBase) / 2) * 1.3);
       v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect));
     }
-    this.cam.fov = Math.min(v, 88);
+    this.baseFov = Math.min(v, 88);
+    if (this.mode !== 'cine') this.cam.fov = this.baseFov;
     this.cam.aspect = aspect;
     this.cam.updateProjectionMatrix();
   }
@@ -57,7 +60,7 @@ export class CameraController {
     const cam = this.cam;
     if (this.mode === 'cine' && this.cine) {
       const c = this.cine; c.t += dt;
-      const u = Math.min(c.t / c.dur, 1), e = u * u * (3 - 2 * u);
+      const u = Math.min(c.t / c.dur, 1), s = u * u * (3 - 2 * u), e = c.steady ? u * 0.65 + s * 0.35 : s;
       cam.position.lerpVectors(c.from, c.to, e);
       tmp.lerpVectors(c.look, c.lookTo, e);
       this.lookAt.copy(tmp);
@@ -72,7 +75,7 @@ export class CameraController {
       this.applyShake(dt);
       return;
     }
-    const { player, input, world, moving, moveYaw } = ctx;
+    const { player, input, world, moving, moveYaw, lock } = ctx;
     // manual look
     const look = input.consumeLook();
     let rot = 0;
@@ -92,18 +95,24 @@ export class CameraController {
       if (this.idleLook > 0.8 && d > 1.5) this.yaw = lerpAngle(this.yaw, want, 1 - Math.exp(-dt * 2.4));
       wantDist = this.baseDist + Math.min(d * 0.18, 3.5) + 1.2;
       this.pitch = THREE.MathUtils.lerp(this.pitch, 0.42, 1 - Math.exp(-dt * 1.5));
-    } else if (moving && this.idleLook > 1.2) {
+    } else if (lock && lock.alive) {
+      // lock-on: keep the hero between camera and target
+      const dx = player.pos.x - lock.pos.x, dz = player.pos.z - lock.pos.z, d = Math.hypot(dx, dz);
+      if (this.idleLook > 0.5 && d > 1) this.yaw = lerpAngle(this.yaw, Math.atan2(dx, dz) + 0.22, 1 - Math.exp(-dt * 4));
+      wantDist = this.baseDist + Math.min(d * 0.12, 1.4);
+    } else if (moving && this.idleLook > 1.6) {
       // gently swing behind the direction of travel (only when not running toward camera)
       const behind = moveYaw + Math.PI;
-      const diff = Math.abs(angleDiff(this.yaw, behind));
-      if (diff < 2.2) this.yaw = lerpAngle(this.yaw, behind, 1 - Math.exp(-dt * 0.9));
+      const diff = angleDiff(this.yaw, behind);
+      // ease in with the turn and fade out past ~100 degrees, so strafing runs in a line instead of a circle
+      if (Math.abs(diff) < 1.75) this.yaw += Math.sin(diff) * Math.cos(diff * 0.88) * 0.85 * dt;
     }
     this.dist = THREE.MathUtils.lerp(this.dist, wantDist, 1 - Math.exp(-dt * 2));
 
     // target smoothing
-    this.target.set(player.pos.x, player.pos.y + 1.45, player.pos.z);
+    this.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
     if (this.smoothTarget.lengthSq() === 0) this.smoothTarget.copy(this.target);
-    const k = 1 - Math.exp(-dt * 12), ky = 1 - Math.exp(-dt * 6);
+    const k = 1 - Math.exp(-dt * 11), ky = 1 - Math.exp(-dt * 6);
     this.smoothTarget.x += (this.target.x - this.smoothTarget.x) * k;
     this.smoothTarget.z += (this.target.z - this.smoothTarget.z) * k;
     this.smoothTarget.y += (this.target.y - this.smoothTarget.y) * ky;

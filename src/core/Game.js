@@ -15,6 +15,9 @@ import { CameraController } from '../camera/CameraController.js';
 import { ParticleManager } from '../effects/ParticleManager.js';
 import { VisualEffects } from '../effects/VisualEffects.js';
 import { GameHUD } from '../ui/GameHUD.js';
+import { LightPool } from '../world/LightPool.js';
+import { Director } from '../cinema/Director.js';
+import * as scenes from '../cinema/scenes.js';
 import { UI } from '../ui/UI.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { ENEMIES, LEVELS } from '../config/gameConfig.js';
@@ -36,7 +39,7 @@ export class Game {
     progress(0.08, 'Reading the oath…');
     this.renderer = new Renderer(this.canvas, SaveManager.resolvePreset(this.settings));
     this.perf = new PerformanceManager(this.renderer);
-    this.assets = new AssetManager(this.renderer.r);
+    this.assets = new AssetManager(this.renderer.r, this.renderer.preset);
     await this.assets.build((f, label) => progress(0.08 + f * 0.6, `Forging ${label}…`));
     initModels(this.assets);
     this.scene = new THREE.Scene();
@@ -48,9 +51,12 @@ export class Game {
     this.combat = new CombatSystem(this);
     this.particles = new ParticleManager(this.scene, this.renderer.preset.particles);
     this.fx = new VisualEffects(this.scene);
+    this.lights = new LightPool(this.scene, this.renderer.preset.pointLights);
     this.hud = new GameHUD(this, this.uiRoot);
     this.ui = new UI(this, this.uiRoot);
     this.touch = new TouchControls(this, this.uiRoot);
+    this.director = new Director(this, this.uiRoot);
+    this.stage = null;
     this.enemies = new EnemyManager(this);
     progress(0.75, 'Raising the temple…');
     await nextFrame();
@@ -63,18 +69,38 @@ export class Game {
     await nextFrame();
     this.setupMenuScene();
     this.onResize();
-    // pre-compile shaders to avoid hitches on first fight
-    this.renderer.r.compile(this.scene, this.camera.cam);
+    this.prewarm();
     progress(1, 'Ready');
     window.addEventListener('resize', () => this.onResize());
     window.visualViewport?.addEventListener('resize', () => this.onResize());
+    // phones report the new size late after a turn
+    const turn = () => { this.onResize(); setTimeout(() => this.onResize(), 250); setTimeout(() => this.onResize(), 700); };
+    window.addEventListener('orientationchange', turn); document.addEventListener('fullscreenchange', turn);
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'playing') this.pause(); });
     this.input.onAny = () => this.audio.unlock();
     window.addEventListener('pointerdown', () => this.audio.unlock(), { once: false });
     this.last = performance.now();
     this.clock = { getDelta: () => { const n = performance.now(); const d = (n - this.last) / 1000; this.last = n; return d; } };
     this.renderer.r.setAnimationLoop(() => this.frame());
-    this.ui.showTitle();
+    this.ui.showSplash();
+  }
+
+  /**
+   * Draw everything the chapter can ever show once, behind the loading screen: every enemy type, effect and
+   * pickup, every distant prop. Shaders compile and textures upload here instead of on the first hit.
+   */
+  prewarm() {
+    const cam = this.camera.cam, undo = [];
+    for (const [type, n] of [['raider', 6], ['bone', 7], ['sentinel', 2], ['harpy', 3]]) for (let i = 0; i < n; i++) this.enemies.spawn(type, { x: i, z: -2 }, { facing: 0 });
+    for (const k of ['coin', 'health', 'wrath']) this.level.spawnPickup(k, { x: 0, z: 0 }, 0);
+    const show = (o) => { const c = [o, o.visible, o.frustumCulled, o.layers.mask]; undo.push(c); o.visible = true; o.frustumCulled = false; o.layers.mask = 1; };
+    this.scene.traverse(show);
+    this.lights.update(1, cam.position);
+    this.renderer.render(this.scene, cam, 0);
+    for (const [o, v, f, m] of undo) { o.visible = v; o.frustumCulled = f; o.layers.mask = m; }
+    for (const p of this.level.pickups) this.scene.remove(p.obj);
+    this.level.pickups.length = 0;
+    this.enemies.clear();
   }
 
   get inputEnabled() { return this.state === 'playing'; }
@@ -150,7 +176,9 @@ export class Game {
     this.combatCheckT = 0;
     if (!fromCheckpoint || !this.level.activeCheckpoint) {
       this.hud.objective('Fight your way to the temple court');
-      this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
+      const go = () => { this.player.pos.set(spot.x, 0, spot.z); this.player.facing = spot.facing; this.camera.snapBehind(spot.facing); Director.resume(this); };
+      if (this.firstTime('prologue')) this.director.play(scenes.prologue(), go);
+      else this.ui.showStoryCard(LEVELS.find((l) => l.id === id));
     } else this.hud.objective('Enter the temple court');
   }
 
@@ -180,10 +208,11 @@ export class Game {
     this.input.exitPointerLock();
     this.ui.showPause();
   }
-  resume() { if (this.state === 'paused') { this.state = 'playing'; this.ui.hideAll(); this.clock.getDelta(); } }
+  resume() { if (this.state === 'paused' && this.ui.current !== 'lore') { this.state = 'playing'; this.ui.hideAll(); this.clock.getDelta(); } }
 
   // ------------------------------------------------------------- feedback
-  hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
+  /** brief dip in speed for the biggest blows only; ordinary hits use per-character hit-lag instead */
+  hitstop(t) { this.hitstopT = Math.max(this.hitstopT, Math.min(t, 0.06)); }
   slowmo(scale, dur) { this.slowScale = scale; this.slowT = Math.max(this.slowT, dur); }
 
   addCoins(n) {
@@ -215,23 +244,32 @@ export class Game {
     this.ui.showDeath();
   }
 
-  startBossIntro(boss, def) {
-    this.state = 'cine';
-    this.player.setState('cine');
-    this.player.vel.set(0, this.player.vel.y, 0);
-    this.player.trailOn = false;
+  // ------------------------------------------------------------- cutscenes
+  /** true the first time a scene comes up in this journey; afterwards it is skipped or shortened */
+  firstTime(id) {
+    const seen = (this.save.data.seen ||= []);
+    if (seen.includes(id)) return false;
+    seen.push(id); this.save.save(); return true;
+  }
+
+  playOpening() {
+    this.audio.unlock(); this.audio.startMusic();
+    this.level.begin(false); // the chapter's own cast are the actors
+    this.director.play(scenes.opening(), () => { this.enemies.clear(); this.boss = null; this.setupMenuScene(); this.ui.showTitle(); });
+  }
+
+  checkpointScene() {
+    if (this.state !== 'playing' || this.enemies.anyEngaged() || !this.firstTime('flame')) return;
+    this.director.play(scenes.flame(), () => { Director.resume(this); this.camera.snapBehind(this.player.facing = Math.PI); });
+  }
+
+  startBossIntro(boss) {
     this.hud.objective('');
-    this.camera.cinematic(def.intro.from, def.intro.to, def.intro.look, 3.2, def.intro.look.clone().add(new THREE.Vector3(0, 0.6, 0)));
-    boss.wake();
-    this.audio.setIntensity(2);
-    this.after(0.7, () => this.hud.bossTitle(ENEMIES.cyclops.name, 'Guardian of the Temple Court'));
-    this.after(3.4, () => {
-      if (this.state !== 'cine') return;
-      this.state = 'playing';
-      this.player.setState('loco');
-      this.camera.follow();
+    this.director.play(scenes.bossMeeting(this, !this.firstTime('argeon')), () => {
+      if (boss.state === 'dormant') boss.wake();
+      this.audio.setIntensity(2);
+      Director.resume(this);
       this.camera.focus = boss;
-      this.camera.smoothTarget.set(0, 0, 0);
       this.hud.bossBar(boss);
       this.hud.objective('Defeat Argeon');
     });
@@ -240,24 +278,24 @@ export class Game {
   onBossDefeated(boss) {
     this.hud.bossBar(null);
     this.camera.focus = null;
-    this.slowmo(0.3, 1.6);
+    this.slowmo(0.3, 1.2);
     this.camera.shake(0.6);
     this.audio.stopMusic(2);
-    this.after(0.5, () => this.audio.play('victory'));
-    this.hud.toast('Argeon has fallen', 'laurel');
     this.level.bossDefeated(boss);
     for (const e of this.enemies.list) if (e.alive && e !== boss) e.damage(999);
+    const end = () => { this.level.freeAltar(); Director.resume(this); this.hud.toast('Argeon has fallen', 'laurel'); this.audio.startMusic(); };
+    // let the killing blow land, then cut
+    this.after(0.45, () => {
+      if (this.state !== 'playing' || !this.player.alive) return this.level.freeAltar();
+      this.audio.play('victory');
+      this.director.play(scenes.bossFall(this), end);
+    });
   }
 
   completeLevel() {
     if (this.state !== 'playing') return;
     const s = this.level.stats, save = this.save.data;
-    this.state = 'complete';
-    this.player.victory();
-    this.input.exitPointerLock();
-    this.camera.orbit(this.player.pos.clone(), 5.5, 1.4, 0.25);
     this.audio.play('victory');
-    this.hud.hide();
     // rating
     const laurels = this.level.collectedCount();
     let score = 100 - Math.max(0, s.time - 420) / 6 - s.deaths * 12 + laurels * 5 + Math.min(s.kills, 30) * 0.3;
@@ -271,7 +309,12 @@ export class Game {
     save.progress = { level: null, checkpoint: null, cleared: [] };
     this.addCoins(50);
     this.save.save();
-    setTimeout(() => this.ui.showComplete({ time: s.time, kills: s.kills, laurels, total: this.level.laurels.length, rank, deaths: s.deaths }), 2600);
+    this.director.play(scenes.ending(this), () => {
+      this.state = 'complete';
+      if (this.player.state !== 'victory') this.player.victory();
+      this.camera.orbit(this.player.pos.clone(), 5.5, 1.4, 0.25);
+      this.ui.showComplete({ time: s.time, kills: s.kills, laurels, total: this.level.laurels.length, rank, deaths: s.deaths });
+    }, { keepPose: true });
   }
 
   // ------------------------------------------------------------- loop
@@ -282,23 +325,26 @@ export class Game {
     if (this.input.pressed('pause')) {
       if (this.state === 'playing') this.pause();
       else if (this.state === 'paused') this.ui.back();
+      else if (this.state === 'cine') this.director.skip();
     }
     let scale = 1;
-    if (this.hitstopT > 0) { this.hitstopT -= realDt; scale = 0.04; }
+    if (this.hitstopT > 0) { this.hitstopT -= realDt; scale = 0.35; }
     else if (this.slowT > 0) { this.slowT -= realDt; scale = this.slowScale; }
     const dt = this.state === 'paused' ? 0 : realDt * scale;
-    this.time += dt;
+    this.time += dt; this.dt = dt;
     const active = this.state === 'playing' || this.state === 'cine' || this.state === 'dead' || this.state === 'complete' || this.state === 'menu';
     if (active) {
       this.tickTimers(dt);
+      this.director.update(dt);
       this.player.update(dt, this.input);
       this.enemies.update(dt);
       this.level.update(dt);
       this.particles.update(dt);
       this.fx.update(dt);
+      this.lights.update(realDt, this.camera.cam.position);
       const md = this.player.moveDir;
-      this.camera.update(this.state === 'paused' ? 0 : realDt * (scale < 0.1 ? 0.3 : 1), {
-        player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1, moveYaw: Math.atan2(md?.x || 0, md?.z || 1),
+      this.camera.update(this.state === 'paused' ? 0 : realDt * 1, {
+        player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1 && this.player.state === 'loco', lock: this.player.lockTarget, moveYaw: Math.atan2(md?.x || 0, md?.z || 1),
       });
       this.audio.setListener(this.camera.cam.position, this.camera.yaw);
       if (this.state === 'playing') this.updateMusic(realDt);
@@ -313,15 +359,17 @@ export class Game {
   /** Deterministic fixed-step simulation (used by automated tests; not part of normal play). */
   debugStep(seconds, dt = 1 / 30) {
     for (let t = 0; t < seconds; t += dt) {
-      this.time += dt;
+      this.time += dt; this.dt = dt;
       this.tickTimers(dt);
+      this.director.update(dt);
       this.player.update(dt, this.input);
       this.enemies.update(dt);
       this.level.update(dt);
       this.particles.update(dt);
       this.fx.update(dt);
+      this.lights.update(dt, this.camera.cam.position);
       const md = this.player.moveDir;
-      this.camera.update(dt, { player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1, moveYaw: Math.atan2(md?.x || 0, md?.z || 1) });
+      this.camera.update(dt, { player: this.player, input: this.input, world: this.world, moving: md && md.mag > 0.3 && this.player.speed > 1 && this.player.state === 'loco', lock: this.player.lockTarget, moveYaw: Math.atan2(md?.x || 0, md?.z || 1) });
       this.hud.update(dt);
       if (this.hitstopT > 0) this.hitstopT -= dt;
       if (this.slowT > 0) this.slowT -= dt;
