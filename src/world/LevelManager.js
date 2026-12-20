@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HEALTH_DROPS } from '../config/gameConfig.js';
 
 // Runs a level: lazy-loads its module (code-split per level), builds it, and drives
 // encounters/waves, gates, checkpoints, pickups, breakables, hazards, interactables,
@@ -270,6 +271,12 @@ export class LevelManager {
     if (wrath) this.spawnPickup('wrath', pos, wrath);
   }
 
+  /** health orbs from a fallen enemy, or shaken out of a boss */
+  dropHealth(pos, what, extra = 0) {
+    const [n, v] = HEALTH_DROPS[what] || [0, 0];
+    for (let i = 0; i < n + extra; i++) this.spawnPickup('health', pos, v);
+  }
+
   spawnPickup(kind, pos, value) {
     const g = this.game;
     let obj;
@@ -280,7 +287,8 @@ export class LevelManager {
       const color = kind === 'health' ? 0xff2a38 : 0xff8a20;
       obj = new THREE.Mesh(g.assets.geometry('orb', () => new THREE.SphereGeometry(0.1, 20, 14)), (this.orbMat ||= {})[kind] ||= new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0 }));
       const halo = new THREE.Sprite((this.haloMat ||= {})[kind] ||= new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
-      halo.scale.setScalar(0.75); obj.add(halo);
+      halo.scale.setScalar(kind === 'health' ? 1.15 : 0.75); obj.add(halo);
+      if (kind === 'health') obj.scale.setScalar(value >= 15 ? 1.7 : 1.35);
     }
     obj.position.set(pos.x, (pos.y || 0) + 1, pos.z);
     obj.visible = true;
@@ -296,7 +304,8 @@ export class LevelManager {
       p.t += dt;
       const dx = pl.pos.x - o.position.x, dy = pl.pos.y + 1 - o.position.y, dz = pl.pos.z - o.position.z;
       const d = Math.hypot(dx, dy, dz);
-      if (p.t > 0.5 && pl.alive && d < (p.kind === 'coin' ? 4.5 : 2.6)) {
+      const hurt = pl.hp < pl.maxHp; // health waits on the ground until it is needed
+      if (p.t > 0.5 && pl.alive && (p.kind === 'coin' ? d < 4.5 : p.kind === 'health' ? hurt && d < 3.6 : d < 2.6)) {
         const s = 14 * dt / Math.max(d, 0.3);
         p.vel.set(dx * s / dt, dy * s / dt, dz * s / dt);
       } else {
@@ -304,16 +313,16 @@ export class LevelManager {
         p.vel.x *= 0.98; p.vel.z *= 0.98;
       }
       o.position.addScaledVector(p.vel, dt);
-      if (o.position.y < 0.25) { o.position.y = 0.25; p.vel.y = Math.abs(p.vel.y) * 0.35; p.vel.x *= 0.6; p.vel.z *= 0.6; }
+      if (o.position.y < 0.25) { o.position.y = 0.25; p.vel.y = Math.abs(p.vel.y) * 0.35; p.vel.x *= 0.6; p.vel.z *= 0.6; if (!g.world.inWalk(o.position.x, o.position.z, 0.5)) g.world.resolve(o.position, 0.5); }
       o.rotation.y += dt * 5;
-      if (p.t > 0.4 && d < 0.7) {
+      if (p.t > 0.4 && d < 0.7 && (p.kind !== 'health' || hurt)) {
         this.pickups.splice(i, 1);
         g.scene.remove(o);
         if (p.kind === 'coin') { this.coinPool.push(o); g.addCoins(p.value); g.audio.play('coin'); g.particles.burst('gold', o.position, 3, { speed: 2 }); }
         else if (p.kind === 'health') { pl.heal(p.value); g.audio.play('heal'); g.particles.burst('heal', pl.pos, 14); g.hud.floatText(pl.pos, '+' + p.value, 'heal'); }
         else { pl.addWrath(p.value); g.audio.play('heal'); g.particles.burst('wrath', pl.pos, 14); }
       }
-      if (p.t > 40) { this.pickups.splice(i, 1); g.scene.remove(o); if (p.kind === 'coin') this.coinPool.push(o); }
+      if (p.t > (p.kind === 'health' ? 90 : 40)) { this.pickups.splice(i, 1); g.scene.remove(o); if (p.kind === 'coin') this.coinPool.push(o); }
     }
   }
 
@@ -379,7 +388,7 @@ export class LevelManager {
     const g = this.game;
     if (this.altarReady) return;
     this.altarReady = true; this.updateAltar();
-    this.dropLoot(this.lootAt, 40, 1, 0);
+    this.dropLoot(this.lootAt, 40); this.dropHealth(this.lootAt, 'bossFall');
     g.hud.objective('Claim the Oath at the altar');
   }
 

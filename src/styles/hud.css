@@ -108,8 +108,12 @@ kbd { display: inline-grid; place-content: center; min-width: 28px; height: 28px
 .hud-jav { position: absolute; left: calc(var(--pad) + var(--sal)); top: calc(var(--pad) + var(--sat) + clamp(78px, 11cqh, 100px)); display: flex; gap: 5px; align-items: center; font: 600 12px var(--display); color: var(--ink-d); text-shadow: 0 1px 3px #000; transition: color .2s; }
 .hud-jav i { width: 22px; height: 4px; background: rgba(255,255,255,.2); clip-path: polygon(0 35%, 70% 35%, 70% 0, 100% 50%, 70% 100%, 70% 65%, 0 65%); height: 9px; } .hud-jav i.on { background: var(--gold); } .hud-jav.hot { color: var(--gold); }
 .hud-jav kbd { min-width: 22px; height: 22px; font-size: 11px; } .touching .hud-jav { display: none; } .hud-jav.deny { animation: shake .3s; }
-.marker .mjav { display: none; position: absolute; left: -19px; top: 26px; width: 38px; height: 38px; border: 2px solid var(--gold); border-radius: 50%; box-shadow: 0 0 10px #ff9a30; } .marker .mjav::after { content: ''; position: absolute; inset: 14px; background: var(--gold); border-radius: 50%; }
-.marker.jav .mjav { display: block; animation: telg .4s infinite alternate; }
+.marker .mjav { display: none; position: absolute; left: -19px; top: 26px; width: 38px; height: 38px; opacity: .75;
+  background: linear-gradient(var(--gold), var(--gold)) 0 0/11px 2px, linear-gradient(var(--gold), var(--gold)) 0 0/2px 11px, linear-gradient(var(--gold), var(--gold)) 100% 0/11px 2px, linear-gradient(var(--gold), var(--gold)) 100% 0/2px 11px, linear-gradient(var(--gold), var(--gold)) 0 100%/11px 2px, linear-gradient(var(--gold), var(--gold)) 0 100%/2px 11px, linear-gradient(var(--gold), var(--gold)) 100% 100%/11px 2px, linear-gradient(var(--gold), var(--gold)) 100% 100%/2px 11px; background-repeat: no-repeat; filter: drop-shadow(0 0 2px #000); }
+.marker .mjav::after { content: ''; position: absolute; inset: 16px; background: var(--gold); border-radius: 50%; }
+.marker.jav .mjav { display: block; } .marker.jav.lock:not(.hot) .mjav { display: none; }
+.marker.hot .mjav { opacity: 1; border-radius: 50%; background: none; border: 2px solid var(--gold); box-shadow: 0 0 10px #ff9a30; animation: telg .4s infinite alternate; }
+.tb.javelin.aiming { border-color: var(--gold); color: var(--gold); opacity: 1; } .tb.javelin.aiming::before, .tb.javelin.aiming::after { content: '‹'; position: absolute; left: -22px; font: 700 26px var(--display); color: var(--gold); text-shadow: 0 0 6px #000; } .tb.javelin.aiming::after { content: '›'; left: auto; right: -22px; }
 .hud-hint { position: absolute; left: 50%; bottom: 30cqh; transform: translateX(-50%); max-width: 46cqw; padding: 10px 20px; text-align: center; background: rgba(12,5,2,.82); border: 1px solid var(--gold); font-size: 18px; line-height: 1.3; color: var(--ink); opacity: 0; transition: opacity .4s; } .hud-hint.on { opacity: 1; }
 
 /* hits: running combo on the right, red edge and an arc pointing at whoever struck you */

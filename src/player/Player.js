@@ -108,9 +108,17 @@ export class Player {
       // buffer combat inputs (allows queuing during animations)
       if (input.touchHeld.has('attack') && !this.buffer && this.state === 'attack') { this.buffer = 'attack'; this.bufferT = 0.1; } // keep a thumb down to keep swinging
       for (const a of ['attack', 'heavy', 'dodge', 'jump', 'special', 'javelin']) if (input.pressed(a)) { this.buffer = a; this.bufferT = PLAYER.inputBuffer; }
-      if (input.pressed('lock')) this.setLock(this.lockTarget ? null : this.pickTarget(14, 2.6));
+      // target: tap locks on, tap again moves to the next enemy, hold lets go
+      const jav = g.javelins;
+      if (input.pressed('lock')) {
+        this.lockHeld = 0;
+        if (!this.lockTarget) this.setLock(jav.target || this.pickTarget(14, 2.6));
+        else if (jav.cycle(1) === this.lockTarget && jav.candidates().length < 2) this.setLock(null);
+      }
+      if (input.down('lock')) { this.lockHeld = (this.lockHeld || 0) + dt; if (this.lockHeld > 0.45 && this.lockTarget) { this.setLock(null); jav.choiceT = 0; g.hud.toast('Target released'); } }
+      if (input.pressed('targetPrev')) jav.cycle(-1); if (input.pressed('targetNext')) jav.cycle(1);
     }
-    if (this.lockTarget && (!this.lockTarget.alive || Math.hypot(this.lockTarget.pos.x - this.pos.x, this.lockTarget.pos.z - this.pos.z) > 18)) this.setLock(this.alive ? this.pickTarget(10, 3.2, this.lockTarget) : null);
+    if (this.lockTarget && (!this.lockTarget.alive || Math.hypot(this.lockTarget.pos.x - this.pos.x, this.lockTarget.pos.z - this.pos.z) > 25)) this.setLock(this.alive ? this.pickTarget(10, 3.2, this.lockTarget) : null);
     const want = (a) => { if (this.buffer === a) { this.buffer = null; return true; } return false; };
     const blockHeld = this.alive && g.inputEnabled && input.down('block');
     const S = this.state;

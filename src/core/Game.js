@@ -19,9 +19,10 @@ import { Javelins } from '../combat/Javelins.js';
 import { LightPool } from '../world/LightPool.js';
 import { Director } from '../cinema/Director.js';
 import * as scenes from '../cinema/scenes.js';
+import { fastTaps } from '../ui/tap.js';
 import { UI } from '../ui/UI.js';
 import { TouchControls } from '../ui/TouchControls.js';
-import { ENEMIES, LEVELS } from '../config/gameConfig.js';
+import { ENEMIES, LEVELS, HEALTH_DROPS } from '../config/gameConfig.js';
 
 export class Game {
   constructor(canvas, uiRoot) {
@@ -53,6 +54,7 @@ export class Game {
     this.particles = new ParticleManager(this.scene, this.renderer.preset.particles);
     this.fx = new VisualEffects(this.scene);
     this.lights = new LightPool(this.scene, this.renderer.preset.pointLights);
+    fastTaps(this.uiRoot, () => this.audio.unlock());
     this.hud = new GameHUD(this, this.uiRoot);
     this.ui = new UI(this, this.uiRoot);
     this.touch = new TouchControls(this, this.uiRoot);
@@ -251,7 +253,8 @@ export class Game {
     this.save.data.stats.kills++;
     if (e.type === 'cyclops') return;
     const coins = Math.round(def.reward / 2 + Math.random() * def.reward / 2) + (execution ? 6 : 0);
-    this.level.dropLoot(e.pos, Math.ceil(coins / 2), execution ? 0.8 : 0.18, execution ? 0 : 0);
+    this.level.dropLoot(e.pos, Math.ceil(coins / 2));
+    this.level.dropHealth(e.pos, e.type, execution ? 1 : 0);
     if (execution) this.hud.floatText(e.pos, 'Executed!', 'parry', e.height);
   }
 
@@ -407,11 +410,17 @@ export class Game {
     const touch = this.input.lastDevice === 'touch', k = (this.input.bindings.javelin[0] || 'G').replace('Key', '');
     this.hud.hint(touch ? 'Harpies! Tap the javelin to bring them down, or hold your shield up when they dive.' : `Harpies! Press ${k} to throw a javelin, or hold your shield up when they dive.`);
   }
+  /** with two or more foes about, explain how to choose between them (once) */
+  targetHint() {
+    if (this.hud.hintEl.classList.contains('on') || this.enemies.list.filter((e) => e.alive && !e.spawning && !['idle', 'patrol', 'dormant'].includes(e.state)).length < 2 || !this.firstTime('targets')) return;
+    const k = (a) => (this.input.bindings[a][0] || '').replace('Key', '');
+    this.hud.hint(this.input.lastDevice === 'touch' ? 'Tap the target button to lock on, and again for the next enemy. Slide on the javelin button to choose who it hits.' : `Press ${k('lock')} to lock on, and again for the next enemy. Hold it to let go. ${k('javelin')} throws a javelin at your target.`);
+  }
   updateMusic(dt) {
     this.combatCheckT -= dt;
     if (this.combatCheckT > 0) return;
     this.combatCheckT = 0.5;
-    this.harpyHint();
+    this.harpyHint(); this.targetHint();
     if (this.boss?.alive && this.camera.focus) return this.audio.setIntensity(2);
     const engaged = this.enemies.list.some((e) => e.alive && !['idle', 'patrol', 'dormant'].includes(e.state) && Math.hypot(e.pos.x - this.player.pos.x, e.pos.z - this.player.pos.z) < 25);
     this.audio.setIntensity(engaged ? 1 : 0);

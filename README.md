@@ -187,3 +187,8 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - `src/core/Updater.js` checks for a new version when the game opens, when it comes back to the foreground, when the device reconnects, and every 20 minutes. It downloads in the background and restarts only while loading, or on the opening or title screen. Mid-game it waits for the main menu.
 - `public/sw.js` stores a hash per file (filled in by `vite.config.js`), so an update downloads only the files that changed.
 - Raise `version` in `package.json` for each release; the title screen, Settings and the "Updated to version" note show it.
+
+## Health drops and targeting
+
+- `HEALTH_DROPS` in `src/config/gameConfig.js` sets what each enemy leaves. Bosses drop health at each phase change, when staggered, and when they fall. Orbs wait on the ground until the hero is hurt.
+- The javelin marks its target at all times. Target button (T, or right stick click): tap to lock on, tap again for the next enemy, hold to let go. On touch, slide sideways on the javelin button to choose, let go to throw.
