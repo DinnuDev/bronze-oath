@@ -154,7 +154,6 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 
 ## Known limitations
 
-- **Only Chapter I is playable.** Chapters II–VI appear in level select as "Coming soon".
 - **Download size** is about 26 MB of models, textures and animation, cached for offline play after the first visit.
 - **Scene weight** (measured, including shadows): roughly 2.5 M triangles on High, 1.2 M on Medium, 0.9 M on Low. Low and Medium load lighter models. Frame rate on real phones still needs checking.
 - **Graphics preset changes** to model detail, shadow-map size and anti-aliasing fully apply after a reload.
