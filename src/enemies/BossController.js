@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Emitter } from '../world/LightPool.js';
 import { Enemy } from './Enemy.js';
-import { ENEMIES, BOSSES } from '../config/gameConfig.js';
+import { ENEMIES, BOSSES, BOSS_TUNING as T } from '../config/gameConfig.js';
 import { buildGuardian } from '../characters/Models.js';
 import { Animator } from '../characters/Rig.js';
 import { enemyClips } from '../characters/Anims.js';
@@ -43,6 +43,7 @@ export class Boss extends Enemy {
 
   spawn(pos, opts = {}) {
     super.spawn(pos, opts);
+    this.openUntil = 0; this.lastOpen = -99; this.returned = null;
     this.phase = 1;
     this.summoned = false;
     this.setState('dormant');
@@ -58,12 +59,12 @@ export class Boss extends Enemy {
     return this;
   }
 
-  wake() { this.setState('intro'); this.anim.play('roar', 0.5, { restart: true, speed: 1.0 }); this.game.audio.play('roar', { at: this.pos, vol: 1.2 }); this.eyeLight.intensity = 1.4; }
+  wake() { this.setState('intro'); this.anim.play('roar', 0.5, { restart: true, speed: 1.0 }); this.game.audio.play('roar', { at: this.pos, vol: 1.2 }); this.eyeLight.intensity = 1.4; this.game.after?.(3.8, () => this.alive && this.game.hud.hint('Roll through his blows at the last moment to open him up. Lure his charge into a column to stun him.')); }
 
   think(dt) {
     const g = this.game, pl = this.player, d = this.distToPlayer(), toP = this.angleToPlayer();
     const sm = this.speedMul;
-    this.updateProjectile(dt);
+    this.updateProjectile(dt); this.updateReturn(dt);
     this.updateShock(dt);
     // phase transitions
     if (this.alive && this.phase === 1 && this.hp < this.maxHp * 0.6 && this.isInterruptible()) return this.phaseShift(2);
@@ -200,7 +201,7 @@ export class Boss extends Enemy {
       }
       case 'stunned':
         this.brake(dt, 0.8);
-        if (this.stateT > 2.6) { this.setState('engage'); this.cool = 0.5; }
+        if (this.stateT > 4.2) { this.setState('engage'); this.cool = 0.8; }
         break;
       case 'recover':
         this.brake(dt, 0.8);
@@ -229,6 +230,7 @@ export class Boss extends Enemy {
     this.iris.material.color.set(p === 3 ? this.boss.rage || 0xff2010 : this.boss.glow || 0xff6a20);
     this.eyeLight.color.set(p === 3 ? this.boss.rage || 0xff2010 : this.boss.glow || 0xff6a20);
     g.hud.toast(p === 2 ? this.boss.p2 : this.boss.p3, 'boss');
+    if (p === 2) g.hud.hint('He throws boulders now. Hold your shield toward one as it lands to send it back at him.');
     g.renderer.flash = 0.4;
   }
 
@@ -269,11 +271,43 @@ export class Boss extends Enemy {
     this.rock.position.y = pr.from.y * (1 - u) + Math.sin(u * Math.PI) * 6;
     this.rock.rotation.x += dt * 6; this.rock.rotation.z += dt * 4;
     if (u >= 1) {
-      this.projectile = null; this.rock.visible = false;
+      this.projectile = null;
+      // a raised shield sends the boulder home
+      const pl = g.player, dx = pr.from.x - pl.pos.x, dz = pr.from.z - pl.pos.z, l = Math.hypot(dx, dz) || 1;
+      const facing = (Math.sin(pl.facing) * dx + Math.cos(pl.facing) * dz) / l > 0.3;
+      if (pl.alive && pl.state === 'block' && facing && Math.hypot(pl.pos.x - pr.to.x, pl.pos.z - pr.to.z) < 3.2) { this.returnRock(); return; }
+      this.rock.visible = false;
       g.combat.areaVsPlayer(pr.to, 2.4, 24, { knock: 9, attacker: this });
       g.particles.burst('dust', pr.to, 20, { speed: 5 }); g.particles.burst('clay', tmp.copy(pr.to).setY(0.5), 20, { speed: 6, color: [0.5, 0.46, 0.4] });
       g.camera.shake(0.45); g.audio.play('impact', { at: pr.to });
     }
+  }
+
+  /** the boulder, blocked, flies back and drops him to one knee */
+  returnRock() {
+    const g = this.game, from = g.player.pos.clone().setY(1.4);
+    g.audio.play('parry', { at: from, vol: 1.2 }); g.camera.shake(0.4); g.hud.floatText(g.player.pos, 'Returned!', 'parry', 2); g.slowmo(0.4, 0.4);
+    g.particles.burst('spark', from, 30, { speed: 8 }); g.player.addWrath(15);
+    this.returned = { from, t: 0, dur: 0.45 };
+  }
+  updateReturn(dt) {
+    const r = this.returned; if (!r) return;
+    const g = this.game; r.t += dt; const u = Math.min(r.t / r.dur, 1);
+    tmp.set(this.pos.x, this.pos.y + this.height * 0.65, this.pos.z);
+    this.rock.position.lerpVectors(r.from, tmp, u); this.rock.position.y += Math.sin(u * Math.PI) * 2; this.rock.rotation.x -= dt * 10;
+    if (u >= 1) {
+      this.returned = null; this.rock.visible = false;
+      g.particles.burst('clay', tmp, 30, { speed: 7, color: [0.5, 0.46, 0.4] }); g.audio.play('impact', { at: this.pos, vol: 1.4 }); g.camera.shake(0.7);
+      if (this.alive) {
+        this.damage(Math.min(70, Math.max(1, this.hp - 1)), new THREE.Vector3(0, 0, 1), false, true);
+        if (this.alive) { this.setGlow(0); this.setState('stunned'); this.anim.play('dazed', 0.2); g.hud.floatText(this.pos, 'Stunned!', 'stagger', 5); g.level.dropHealth?.(this.pos, 'bossStagger'); }
+      }
+    }
+  }
+  /** a perfect evade opens him up for a moment */
+  openUp() {
+    const g = this.game; if (!this.alive || g.time - this.lastOpen < T.evadeCd) return false;
+    this.lastOpen = g.time; this.openUntil = g.time + T.openT; return true;
   }
 
   updateShock(dt) {
@@ -288,7 +322,7 @@ export class Boss extends Enemy {
 
   takeHit(h) {
     if (!this.alive || ['dormant', 'intro', 'defeat'].includes(this.state)) return 'immune';
-    const mult = this.state === 'stunned' || this.state === 'stagger' ? 1.5 : 1;
+    const mult = this.state === 'stunned' || this.state === 'stagger' ? 1.6 : this.game.time < this.openUntil ? T.exposed : 1;
     // every phase gets its moment: damage cannot skip past a phase he has not entered yet
     const floor = this.phase < 2 ? 0.55 : this.phase < 3 ? 0.25 : 0;
     this.damage(Math.max(1, Math.min(h.dmg * mult, this.hp - this.maxHp * floor)), h.dir, false, h.heavy);
