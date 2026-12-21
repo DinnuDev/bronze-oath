@@ -27,9 +27,20 @@ export class AssetManager {
 
   async texture(file, srgb = false, repeat = true) {
     const t = await this.tl.loadAsync(BASE + file + '.webp');
+    this.cap(t);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.flipY = false; t.anisotropy = this.maxAniso;
+    return t;
+  }
+  /** shrink a texture to the preset's size limit before it reaches the GPU (a 2048² map is 22 MB, 512² is 1.4 MB) */
+  cap(t) {
+    const max = this.preset.maxTex, im = t.image;
+    if (!max || !im || !im.width || Math.max(im.width, im.height) <= max) return t;
+    const s = max / Math.max(im.width, im.height), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
+    t.image = c; t.needsUpdate = true;
     return t;
   }
   async surface(name) {

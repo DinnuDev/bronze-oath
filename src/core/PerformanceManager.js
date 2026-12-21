@@ -19,6 +19,11 @@ export class PerformanceManager {
     this.fps = 1 / Math.max(avg, 1e-4);
     if ((this.cool -= 0.5) > 0) return;
     const target = matchMedia('(pointer: coarse)').matches ? 45 : 55;
+    // already at the lowest resolution and still well under 24 fps for ~8 s: ask the game to lighten the preset
+    if (this.fps < 24 && this.r.scale <= this.r.preset.minScale + 0.01) {
+      this.slowFor = (this.slowFor || 0) + 0.5;
+      if (this.slowFor >= 8 && this.onStruggle?.()) { this.slowFor = 0; this.ceiling = Infinity; this.cool = 4; return; }
+    } else this.slowFor = 0;
     if (this.fps < target - 6) { this.ceiling = this.r.scale; this.r.setScale(this.r.scale - 0.12); this.cool = 2.5; }
     else if (this.fps > target + 4 && this.r.scale + 0.1 < Math.min(this.ceiling, this.r.preset.maxScale + 0.1)) { this.r.setScale(this.r.scale + 0.1); this.cool = 8; }
   }

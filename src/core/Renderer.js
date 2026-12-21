@@ -39,7 +39,7 @@ export class Renderer {
     this.canvas = canvas;
     let r;
     try {
-      r = new THREE.WebGLRenderer({ canvas, antialias: this.preset.antialias, powerPreference: 'high-performance', stencil: false });
+      r = new THREE.WebGLRenderer({ canvas, antialias: this.preset.antialias, powerPreference: 'high-performance', stencil: false, failIfMajorPerformanceCaveat: false });
     } catch (e) {
       throw new Error('WebGL is not available on this device or browser.');
     }
@@ -61,6 +61,9 @@ export class Renderer {
     this.composer.addPass(this.grade);
     this.composer.addPass(this.output);
     this.applyPreset(presetName);
+    // phones that run out of graphics memory drop the WebGL context: report it instead of freezing on a black screen
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.onLost?.(); }, false);
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.onRestored?.(); }, false);
   }
 
   applyPreset(name) {
@@ -86,9 +89,13 @@ export class Renderer {
     this.r.setPixelRatio(dpr);
     this.r.setSize(w, h, false);
     this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
-    this.bloom.resolution.set(w * dpr * 0.5, h * dpr * 0.5);
+    // the post-processing targets (half-float, full screen, plus a bloom chain) are only allocated when used
+    if (this.usePost) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+      this.bloom.resolution.set(w * dpr * 0.5, h * dpr * 0.5);
+      this.postSized = true;
+    } else if (this.postSized) { this.composer.setSize(4, 4); this.postSized = false; }
     this.w = w; this.h = h; this.dpr = dpr;
     if (camera) camera.userData.aspect = w / h;
   }
@@ -100,6 +107,7 @@ export class Renderer {
   }
 
   render(scene, camera, dt) {
+    if (this.lost) return;
     const every = this.preset.shadowEvery || 1, sm = this.r.shadowMap;
     sm.autoUpdate = every === 1;
     if (every > 1 && (this.frameN = (this.frameN || 0) + 1) % every === 0) sm.needsUpdate = true;
