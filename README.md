@@ -198,6 +198,25 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - Touch buttons: positions in `PLACE` in `src/ui/TouchControls.js`; players can move, resize, fade or mirror them in Settings, Controls.
 - `dev/play_chapters.py shores,temple` plays chapters start to finish with a bot, puzzles and giants included (needs `vite preview` on port 4173). `dev/test_giants.py` checks dying, returning, winning and changing chapter.
 
+## Runs on 3–4 GB phones, smoother play, menus that fit (2.2.0)
+
+- **New Lite preset**, chosen automatically on Android phones with 4 GB of memory or less, or 4 CPU cores or fewer:
+  - render scale 0.5–0.85, no shadows and no post-processing;
+  - textures capped at 512 px, fewer particles and lights;
+  - lower-detail models and a shorter draw distance.
+- **Texture caps on every preset.** Every loaded texture is shrunk to the preset's limit before upload: Lite 512, Low and Medium 1024, High 2048. Texture memory in Chapter I fell from about 360 MB to about 84 MB on Lite.
+- **Leaner rendering.** Post-processing buffers are allocated only when bloom or colour grading is on, and Low no longer uses anti-aliasing.
+- **Freed between chapters.** Each chapter's own textures and lighting map are released when you leave it.
+- **No more freezing on a black screen.** If the phone loses its WebGL context (out of graphics memory), the game saves, drops to a lighter preset and restarts itself.
+- **Lag guard.** With *Auto* quality, if the frame rate stays under 24 fps for about 8 s at the lowest resolution, the game steps down one preset and says so.
+- **Menus and HUD fit any screen.** At heights of 460 px or less, every panel is compact and scrolls instead of overflowing:
+  - title, pause and result buttons sit in two columns;
+  - armory and level cards wrap their buttons onto a new line;
+  - in-game hints move to the top;
+  - companion speech and the boss bar no longer overlap each other or the touch buttons.
+
+Checked at 568×320, 640×360, 915×412 and in portrait (360×640, 320×568).
+
 ## Boss fights: mechanics over trading blows (2.1.0)
 
 Every boss is now beaten by reading and using the fight, and every boss is gentler:
