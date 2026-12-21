@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER, ATTACKS, DODGES, WEAPONS, WEAPON_ORDER } from '../config/gameConfig.js';
+import { PLAYER, ATTACKS, DODGES, WEAPONS, WEAPON_ORDER, BOSS_TUNING } from '../config/gameConfig.js';
 import { buildHero, buildWeapon } from '../characters/Models.js';
 import { Cape } from '../characters/Cape.js';
 import { Animator } from '../characters/Rig.js';
@@ -530,10 +530,19 @@ export class Player {
   receiveHit({ dmg, dir, attacker, unblockable, knock = 3, heavy = false }) {
     const g = this.game;
     if (!this.alive || this.state === 'victory' || this.state === 'cine') return 'miss';
+    const boss = g.boss && g.boss.alive && g.camera.focus === g.boss ? g.boss : null;
+    const fromBoss = boss && (!attacker || attacker === boss || attacker.titan === boss);
     if (this.invuln || this.iframes > 0) {
-      if (this.state === 'dodge') g.hud.floatText(this.pos, 'Evaded', 'evade');
+      if (this.state === 'dodge') {
+        // perfect evade: rolling through a giant's blow opens it up for a few seconds
+        if (fromBoss && this.iframes <= 0 && (boss.opening ? boss.opening() : boss.openUp?.())) {
+          g.slowmo(0.3, 0.45); g.camera.shake(0.2); g.audio.play('parry', { at: this.pos, pitch: 1.3, vol: 0.8 });
+          g.hud.floatText(this.pos, 'Perfect evade!', 'parry'); g.hud.toast('Opening! Strike now', 'laurel'); this.addWrath(20);
+        } else g.hud.floatText(this.pos, 'Evaded', 'evade');
+      }
       return 'evaded';
     }
+    if (fromBoss) dmg *= BOSS_TUNING.dmgMul;
     const fx = Math.sin(this.facing), fz = Math.cos(this.facing);
     const facingAttacker = -(dir.x * fx + dir.z * fz) > 0.2;
     if (this.state === 'block' && facingAttacker && !unblockable) {
