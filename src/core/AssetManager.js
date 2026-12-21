@@ -26,8 +26,12 @@ export class AssetManager {
   }
 
   async texture(file, srgb = false, repeat = true) {
-    const t = await this.tl.loadAsync(BASE + file + '.webp');
-    this.cap(t);
+    // phones load the ready-made smaller copy; the full size only where the preset wants it (or in dev, where copies don't exist)
+    const max = this.preset.maxTex; let t;
+    if (max && max < 2048 && this.variants !== false) {
+      try { t = await this.tl.loadAsync(`${BASE}v${max}/${file}.webp`); } catch { this.variants = false; }
+    }
+    if (!t) { t = await this.tl.loadAsync(BASE + file + '.webp'); this.cap(t); }
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.flipY = false; t.anisotropy = this.maxAniso;
@@ -37,10 +41,14 @@ export class AssetManager {
   cap(t) {
     const max = this.preset.maxTex, im = t.image;
     if (!max || !im || !im.width || Math.max(im.width, im.height) <= max) return t;
-    const s = max / Math.max(im.width, im.height), c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
-    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
-    t.image = c; t.needsUpdate = true;
+    // fallback only (dev server): if the browser will not give a drawing canvas, keep the full texture rather than lose it
+    try {
+      const s = max / Math.max(im.width, im.height), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
+      const x = c.getContext('2d'); if (!x) return t;
+      x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height);
+      t.image = c; t.needsUpdate = true;
+    } catch { /* keep the original */ }
     return t;
   }
   async surface(name) {

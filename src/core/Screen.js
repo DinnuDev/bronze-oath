@@ -4,16 +4,27 @@
 
 export const view = { w: 1, h: 1, turned: false, physW: 1 };
 
+export const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+
 export function measure() {
   const vv = window.visualViewport;
-  const w = Math.max(1, Math.round(vv ? vv.width * vv.scale : innerWidth)), h = Math.max(1, Math.round(vv ? vv.height * vv.scale : innerHeight));
+  let w = Math.max(1, Math.round(vv ? vv.width * vv.scale : innerWidth)), h = Math.max(1, Math.round(vv ? vv.height * vv.scale : innerHeight));
+  // iOS home-screen apps can report a viewport a status bar or home-indicator short of the screen, which shows as a
+  // dark strip: the page covers the whole screen (viewport-fit=cover), so size the game to the whole screen
+  if (ios && standalone() && screen.width && screen.height) {
+    const land = innerWidth > innerHeight, a = Math.max(screen.width, screen.height), b = Math.min(screen.width, screen.height);
+    const W = land ? a : b, H = land ? b : a;
+    if (Math.abs(W - w) <= 140 && Math.abs(H - h) <= 140) { w = W; h = H; }
+  }
   const handheld = matchMedia('(pointer: coarse)').matches || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
   view.turned = h > w && handheld;
   view.physW = w;
   view.w = view.turned ? h : w; view.h = view.turned ? w : h;
   const app = document.getElementById('app');
   app.classList.toggle('turned', view.turned);
-  app.style.width = view.turned ? view.w + 'px' : ''; app.style.height = view.turned ? view.h + 'px' : '';
+  // always an exact size: no gap where a browser's idea of "the viewport" differs from the screen
+  app.style.width = view.w + 'px'; app.style.height = view.h + 'px';
   app.style.transform = view.turned ? `translateX(${w}px) rotate(90deg)` : '';
   return view;
 }
