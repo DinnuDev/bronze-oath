@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TitanBody } from './TitanBody.js';
 import { Emitter } from '../world/LightPool.js';
+import { BOSS_TUNING as T } from '../config/gameConfig.js';
 
 // A giant as the rest of the game sees it: one boss with a health bar, plus a few `Limb`s that can be struck.
 // Each fight is written as scripts (generators): `yield seconds` waits, `yield () => test` waits for something.
@@ -39,7 +40,7 @@ export class Titan {
     this.scripts.length = 0; this.tweens.length = 0; this.obj.visible = true;
     for (const l of this.limbs) { l.ghost = true; l.alive = true; l.removed = false; l.hp = l.maxHp; l.broken = false; this.game.enemies.list.push(l); }
     if (this.body) { this.body.heat = 0; this.body.headW = 0; this.body.pitch = 0; this.body.lookW = 0; this.body.tilt.position.set(0, 0, 0); for (const s of ['L', 'R']) { this.body.arms[s].w = this.body.arms[s].wGoal = 0; } }
-    this.eyeLight.intensity = 0; this.rest();
+    this.eyeLight.intensity = 0; this.openUntil = 0; this.lastOpen = -99; this.glanceT = 0; this.rest();
     return this;
   }
   rest() { }
@@ -57,6 +58,7 @@ export class Titan {
   num(o, k, target, dur) { const f = o[k]; return this.tween(dur, (u) => { o[k] = f + (target - f) * u; }); }
 
   update(dt) {
+    dt *= T.pace; // giants move a little slower than life: longer warnings, longer openings
     this.stateT += dt; const g = this.game;
     for (let i = this.tweens.length - 1; i >= 0; i--) { const w = this.tweens[i]; w.t += dt; const u = Math.min(1, w.t / w.dur); w.fn(w.e(u)); if (u >= 1) this.tweens.splice(i, 1); }
     for (let i = this.scripts.length - 1; i >= 0; i--) {
@@ -80,8 +82,20 @@ export class Titan {
     v.copy(l.pos); v.y += Math.min(l.height * 0.5, 1.6) + (l.air ? 0 : 0); g.particles.burst('spark', v, 12, { speed: 7, dir: h.dir }); g.particles.burst(this.def.bleed || 'dust', v, 6, { speed: 4, size: 0.4 });
     g.audio.play('clang', { at: l.pos, pitch: 0.55, vol: 0.7 }); g.audio.play('hit', { at: l.pos, vol: 0.7, heavy: h.heavy });
     if (l.maxHp > 1) { l.hp -= n; if (l.hp <= 0 && !l.broken) { l.broken = true; this.onBreak?.(l); } }
-    this.hurt(n * (l.share ?? 1)); this.onStruck?.(l, n);
+    // armour: plain hacking only chips a giant; its openings (staggers, perfect evades) are where it really hurts
+    const open = this.exposed;
+    if (!open && g.time - this.glanceT > 1.6) { this.glanceT = g.time; g.hud.floatText(l.pos, 'Glancing blow', 'guard', Math.min(l.height, 3) + 0.8); }
+    this.hurt(n * (l.share ?? 1) * (open ? T.exposed : T.armor)); this.onStruck?.(l, n);
     return this.alive ? 'hit' : 'killed';
+  }
+  /** staggered by the fight's mechanic, or briefly opened up by a perfect evade */
+  get exposed() { return this.state === 'stagger' || this.game.time < this.openUntil; }
+  /** a perfect evade against this giant: a short opening where every blow lands in full */
+  opening() {
+    const g = this.game; if (!this.alive || this.state === 'dormant' || g.time - this.lastOpen < T.evadeCd) return false;
+    this.lastOpen = g.time; this.openUntil = g.time + T.openT; for (const l of this.limbs) if (l.ghost && !l.broken && !l.air) { l.ghost = false; l.evadeOpen = true; }
+    this.run((function* (t) { yield T.openT * T.pace; for (const l of t.limbs) if (l.evadeOpen) { l.evadeOpen = false; if (t.state !== 'stagger') l.open(false); } })(this));
+    return true;
   }
   hurt(n) {
     if (!this.alive || this.state === 'dormant') return;

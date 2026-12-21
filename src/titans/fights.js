@@ -20,9 +20,41 @@ export class Beam {
 
 // I ------------------------------------------------------------------ the mountain stands up
 export class Oreios extends Looming {
-  build() { super.build(); this.follow = 1; }
-  begin() { this.num(this.body, 'lookW', 1, 1.5); this.num(this.body, 'pitch', this.def.lean, 2); super.begin(); }
-  impact(at) { if (this.phase >= 2) this.run(this.fissure(at)); }
+  build() {
+    super.build(); this.follow = 1;
+    // three steam vents in the court: a fist that lands on one is scalded and cracks
+    const disc = new THREE.CircleGeometry(1.6, 28).rotateX(-Math.PI / 2), ring = new THREE.RingGeometry(1.6, 2.1, 32).rotateX(-Math.PI / 2);
+    this.vents = [0, 1, 2].map(() => {
+      const g = new THREE.Group(), core = new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.85, depthWrite: false })), edge = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+      core.position.y = 0.04; edge.position.y = 0.05; g.add(core, edge); this.obj.add(g); return { g, core, edge, cool: 0 };
+    });
+  }
+  spawn(pos, o) {
+    super.spawn(pos, o); const A = this.A, S = this.body.scale, z = clamp(this.home.z + S * 0.8, A.z0 + 4, A.z1 - 4), w = A.x1 - A.x0;
+    this.vents.forEach((v, i) => { v.x = clamp(this.home.x + (i - 1) * w * 0.3, A.x0 + 4, A.x1 - 4); v.z = z + (i === 1 ? 4 : 0); v.cool = 0; v.g.position.set(v.x, 0, v.z); v.g.visible = false; });
+    return this;
+  }
+  begin() { this.num(this.body, 'lookW', 1, 1.5); this.num(this.body, 'pitch', this.def.lean, 2); for (const v of this.vents) v.g.visible = true; this.game.hud.hint('Stand on a steaming vent as his fist comes down, then roll clear. The heat cracks the stone.'); super.begin(); }
+  live(dt) {
+    super.live(dt); const g = this.game, t = g.time;
+    for (const v of this.vents) {
+      if (!v.g.visible) continue; v.cool = Math.max(0, v.cool - dt); const hot = v.cool <= 0, k = hot ? 0.75 + Math.sin(t * 4 + v.x) * 0.2 : 0.12;
+      v.core.material.opacity = k; v.edge.material.opacity = hot ? 0.6 : 0.1;
+      if (hot && Math.random() < 0.5) g.particles.burst('smoke', { x: v.x + (Math.random() - 0.5) * 2, y: 0.3, z: v.z + (Math.random() - 0.5) * 2 }, 1, { size: 1.3 });
+      if (hot && Math.random() < 0.25) g.particles.burst('ember', { x: v.x, y: 0.2, z: v.z }, 1);
+    }
+  }
+  /** a fist landing on a live vent is scalded: it breaks and the mountain bellows */
+  ventCheck(at, s) {
+    const v = this.vents.find((q) => q.g.visible && q.cool <= 0 && Math.hypot(q.x - at.x, q.z - at.z) < 3.4), l = this.fist[s];
+    if (!v || l.broken) return false; const g = this.game;
+    v.cool = 16; l.hp = 0; l.broken = true; this.onBreak(l); this.hurt(60);
+    g.particles.burst('fire', { x: v.x, y: 0.4, z: v.z }, 50, { speed: 10, size: 0.9, spread: 1.2 }); g.particles.burst('smoke', { x: v.x, y: 1, z: v.z }, 20, { size: 2 });
+    g.audio.play('fire', { at: v, vol: 1.4 }); g.audio.play('roar', { vol: 1.2, pitch: (this.def.voice || 0.6) * 1.3 }); g.hud.floatText(l.pos, 'Scalded!', 'parry', 4); g.slowmo(0.4, 0.5);
+    return true;
+  }
+  impact(at, s) { this.ventCheck(at, s); if (this.phase >= 2) this.run(this.fissure(at)); }
+  cleanup() { for (const v of this.vents) v.g.visible = false; }
   /** the ground splits from the fist toward the hero */
   *fissure(at) { const p = this.player.pos, d = V(p.x - at.x, 0, p.z - at.z).normalize(); for (let i = 1; i < 6; i++) { const q = this.inArena(V(at.x + d.x * (2.5 + i * 3.1), 0, at.z + d.z * (2.5 + i * 3.1))); this.warn(q, 1.8, 0.7, 0xff5a18); this.run(this.gush(q)); yield 0.13; } }
   *gush(q) { yield 0.7; this.quake(q, 1.8, 12, { shake: 0.12, dust: 6, sound: 'fire', ring: 0xff7a30, knock: 5 }); this.game.particles.burst('fire', { x: q.x, y: 0.3, z: q.z }, 14, { speed: 8, size: 0.6 }); }
@@ -30,6 +62,7 @@ export class Oreios extends Looming {
     const A = this.A, S = this.body.scale, p = this.player.pos, at = this.inArena(V(p.x, 0, Math.min(p.z, this.root.z + S * 0.95)));
     for (const s of ['L', 'R']) { this.hand[s].ready = false; this.to(this.hand[s], V(at.x + (s === 'L' ? 3 : -3), S * 0.75, at.z - 3), 1.1); } this.warn(at, 5.5, 1.5); yield 1.35;
     for (const s of ['L', 'R']) this.to(this.hand[s], V(at.x + (s === 'L' ? 2.4 : -2.4), S * 0.03, at.z), 0.15, (u) => u * u); yield 0.15; this.quake(at, 5.5, 34, { shake: 1.2, dust: 90 });
+    for (const s of ['L', 'R']) this.ventCheck(V(at.x + (s === 'L' ? 2.4 : -2.4), 0, at.z), s);
     const ring = { r: 5, hit: false }; this.game.fx.shockwave(at, 26, 1.7, 0xff7030); this.tween(1.7, (u) => { const r = u * 26; if (!ring.hit && r > 5 && this.game.combat.areaVsPlayer(at, r, 14, { knock: 8, ring: 0.7, attacker: this, groundOnly: true }) !== 'miss') ring.hit = true; }, (u) => u);
     for (const s of ['L', 'R']) if (!this.fist[s].broken) this.fist[s].open(); yield 3.2; for (const s of ['L', 'R']) { this.fist[s].open(false); this.relax(s); } yield 0.7;
   }
@@ -40,7 +73,7 @@ export class Oreios extends Looming {
         const s = this.fist.L.broken ? 'R' : this.fist.R.broken ? 'L' : this.player.pos.x > this.root.x ? 'L' : 'R', k = n++ % (this.round ? 5 : 4);
         if (k === 2) yield* this.sweep(coin() ? 'L' : 'R'); else if (k === 3) { this.game.audio.play('roar', { pitch: 0.5 }); yield* this.rain(8 + this.round * 4); yield 1; } else if (k === 4) yield* this.clap(); else yield* this.slam(s, { hold: 3 - this.round * 0.3, t: 1.2 - this.round * 0.12 });
       }
-      yield* this.collapse(6.5); if (this.round === 1) this.adds([['bone', 0.2, 0.7], ['bone', 0.8, 0.7], ['raider', 0.5, 0.9]]); else if (this.round === 2) this.adds([['sentinel', 0.5, 0.8], ['bone', 0.15, 0.6]]);
+      yield* this.collapse(8.5); if (this.round === 1) this.adds([['bone', 0.2, 0.7], ['bone', 0.8, 0.7], ['raider', 0.5, 0.9]]); else if (this.round === 2) this.adds([['sentinel', 0.5, 0.8], ['bone', 0.15, 0.6]]);
     }
   }
 }
@@ -55,7 +88,7 @@ export class Goddess extends Looming {
   spawn(pos, o) {
     super.spawn(pos, o); const A = this.A, w = this.game.world, places = [[0.14, 0.52], [0.5, 0.86], [0.86, 0.52]];
     this.mirrors.forEach((m, i) => { m.x = A.x0 + (A.x1 - A.x0) * places[i][0]; m.z = A.z0 + (A.z1 - A.z0) * places[i][1]; m.lit = 0; m.g.position.set(m.x, 0, m.z); m.h.rotation.set(0, i * 1.3 + 0.8, 0); m.col ||= w.addCircle(m.x, m.z, 0.9, false);
-      if (!m.it) { m.it = { x: m.x, z: m.z, r: 3, prompt: 'Turn the mirror on her', enabled: () => this.state === 'engage' && m.lit <= 0, danger: true, use: () => { m.lit = 30 - this.round * 2; this.game.audio.play('laurel', { vol: 0.7 }); this.check(); } }; this.game.level.interactables.push(m.it); } });
+      if (!m.it) { m.it = { x: m.x, z: m.z, r: 3, prompt: 'Turn the mirror on her', enabled: () => this.state === 'engage' && m.lit <= 0, danger: true, use: () => { m.lit = 40 - this.round * 2; this.game.audio.play('laurel', { vol: 0.7 }); this.check(); } }; this.game.level.interactables.push(m.it); } });
     return this;
   }
   rest() { this.root.set(this.home.x, this.def.stand, this.home.z); this.body.obj.visible = true; this.body.lookW = 0; this.body.pitch = 0.12; this.relax('L'); this.relax('R'); for (const s of ['L', 'R']) this.hand[s].set(this.home.x + (s === 'L' ? 5 : -5), this.body.scale * 0.42, this.home.z + 4); }
@@ -74,7 +107,7 @@ export class Goddess extends Looming {
   /** a stare that follows the hero across the floor; stone columns stop it */
   *stare(sec) {
     const g = this.game, p = this.player; this.gazeAt.set(p.pos.x + (coin() ? 12 : -12), 0, p.pos.z + 4); this.eyeLight.intensity = 120; g.audio.play('checkpoint', { vol: 0.8 }); this.warn(this.gazeAt, 2, 1.1, 0x9cc8ff); yield 1.1; this.gazing = true; let t = 0, tick = 0;
-    this.tween(sec, () => { if (!this.gazing) return; const dt = g.dt || 0.016; t += dt; tick -= dt; const d = tmp2.set(p.pos.x - this.gazeAt.x, 0, p.pos.z - this.gazeAt.z), l = d.length(), sp = (4.3 + this.round * 0.7) * dt; if (l > 0.01) this.gazeAt.addScaledVector(d, Math.min(1, sp / l));
+    this.tween(sec, () => { if (!this.gazing) return; const dt = g.dt || 0.016; t += dt; tick -= dt; const d = tmp2.set(p.pos.x - this.gazeAt.x, 0, p.pos.z - this.gazeAt.z), l = d.length(), sp = (3.2 + this.round * 0.5) * dt; if (l > 0.01) this.gazeAt.addScaledVector(d, Math.min(1, sp / l));
       const e = tmp.copy(this.body.head); e.z += this.body.scale * 0.09; const from = V(e.x, 0, e.z), clear = g.world.lineClear(from.x, from.z, this.gazeAt.x, this.gazeAt.z), at = V(this.gazeAt.x, 0.05, this.gazeAt.z); if (!clear) { for (let k = 0; k < 30; k++) { const q = from.clone().lerp(V(this.gazeAt.x, 0, this.gazeAt.z), k / 30); if (g.world.hitsObstacle(q.x, q.z, 0.1)?.r) { at.set(q.x, e.y * (1 - k / 30), q.z); break; } } }
       this.gaze.set(e, at, g.time, 1); g.particles.burst('azure', at, 2, { size: 0.4 }); if (clear && l < 1.9 && tick <= 0) { tick = 0.4; p.iframes = Math.min(p.iframes, 0); p.receiveHit({ dmg: 7 * (g.level.def.power || 1), dir: V(0, 0, 1), attacker: null, unblockable: true, knock: 2 }); } }, (u) => u);
     yield () => (t += 0) >= sec - 0.1 || this.blinded; this.gazing = false; this.eyeLight.intensity = 30; yield 0.6;
@@ -85,7 +118,7 @@ export class Goddess extends Looming {
     yield 0.6; this.game.hud.hint('Her gaze burns. Keep a column between you, and turn the three mirrors on her.'); let n = 0;
     while (this.alive) {
       const k = n++ % 4; if (!this.blinded) { if (k === 0 || k === 2) yield* this.stare(5.5); else if (k === 1) yield* this.silence(); else if (this.round && n % 8 === 0) yield* this.shatter(); else yield* this.slam(this.player.pos.x > 0 ? 'L' : 'R', { hold: 2.2 }); }
-      if (this.blinded) { this.gazing = false; yield* this.collapse(7); for (const m of this.mirrors) m.lit = 0; this.adds(this.round === 1 ? [['sentinel', 0.5, 0.75]] : [['sentinel', 0.2, 0.7], ['sentinel', 0.8, 0.7]]); }
+      if (this.blinded) { this.gazing = false; yield* this.collapse(9); for (const m of this.mirrors) m.lit = 0; this.adds(this.round === 1 ? [['sentinel', 0.5, 0.75]] : [['sentinel', 0.2, 0.7], ['sentinel', 0.8, 0.7]]); }
     }
   }
 }
@@ -131,8 +164,8 @@ export class Wyrm extends Titan {
   }
   *spit(n) { const g = this.game, H = this.H; for (let i = 0; i < n && this.mode === 'stand'; i++) { H.jaw = 1; const p = this.player, at = this.inArena(V(p.pos.x + p.vel.x * 0.7 + (Math.random() - 0.5) * 3, 0, p.pos.z + p.vel.z * 0.7 + (Math.random() - 0.5) * 3)); this.warn(at, 2.2, 1.1, 0xffa030); const f = H.pos.clone().addScaledVector(H.dir, 4); this.tween(1.1, (u) => { tmp.lerpVectors(f, at, u); tmp.y += Math.sin(u * Math.PI) * 5; g.particles.burst('fire', tmp, 3, { size: 0.9, spread: 0.3 }); if (u >= 1) { this.quake(at, 2.2, 15, { shake: 0.25, dust: 10, sound: 'fire', ring: 0xffa030, knock: 6 }); g.particles.burst('fire', { x: at.x, y: 0.3, z: at.z }, 24, { speed: 7, size: 0.6 }); } }, (u) => u); yield 0.25; H.jaw = 0.2; yield 0.35; } }
   harpoon(m) {
-    const g = this.game, H = this.H; m.cool = 22; g.audio.play('whoosh', { at: m, pitch: 0.5, vol: 1.5 }); g.camera.shake(0.3); const ok = this.mode === 'stand', f = V(m.x, 2, m.z), bolt = m.bolt.clone(); bolt.visible = true; g.scene.add(bolt); (this.debris ||= new Set()).add(bolt);
-    this.tween(0.32, (u) => { bolt.position.lerpVectors(f, ok ? H.pos : tmp.set(this.home.x, 14, this.home.z - 20), u); bolt.lookAt(H.pos); if (u >= 1) { g.scene.remove(bolt); this.debris.delete(bolt); if (ok && this.mode === 'stand') { this.pin = m; this.chain.visible = true; this.mode = 'hit'; this.hurt(45); g.audio.play('roar', { pitch: 1.1, vol: 1.3 }); g.camera.shake(0.8); } else g.hud.toast('It must be standing', 'warn'); } }, (u) => u);
+    const g = this.game, H = this.H; m.cool = 14; g.audio.play('whoosh', { at: m, pitch: 0.5, vol: 1.5 }); g.camera.shake(0.3); const ok = this.mode === 'stand', f = V(m.x, 2, m.z), bolt = m.bolt.clone(); bolt.visible = true; g.scene.add(bolt); (this.debris ||= new Set()).add(bolt);
+    this.tween(0.32, (u) => { bolt.position.lerpVectors(f, ok ? H.pos : tmp.set(this.home.x, 14, this.home.z - 20), u); bolt.lookAt(H.pos); if (u >= 1) { g.scene.remove(bolt); this.debris.delete(bolt); if (ok && this.mode === 'stand') { this.pin = m; this.chain.visible = true; this.mode = 'hit'; this.hurt(100); g.audio.play('roar', { pitch: 1.1, vol: 1.3 }); g.camera.shake(0.8); } else g.hud.toast('It must be standing', 'warn'); } }, (u) => u);
   }
   *pinned() {
     const g = this.game, H = this.H, m = this.pin, A = this.A; this.setState('stagger'); this.neck.open(false); const c = V((A.x0 + A.x1) / 2, 0, (A.z0 + A.z1) / 2), at = this.inArena(V(H.pos.x + (m.x - H.pos.x) * 0.45, 0, H.pos.z + (m.z - H.pos.z) * 0.45)), d = V(m.x - at.x, 0, m.z - at.z).normalize(); this.warn(at, 5, 0.9, 0xffe0a0); H.free = false; this.fly([H.pos.clone(), V((H.pos.x + at.x) / 2, 9, (H.pos.z + at.z) / 2), V(at.x, 1.9, at.z), V(at.x + d.x * 1.5, 1.9, at.z + d.z * 1.5)], 0.95, (u) => u * u); yield 0.95; this.mode = 'pinned'; H.dir.copy(d); H.free = true; this.quake(at, 4.5, 8, { shake: 1.1, dust: 90 }); this.jawl.open(); H.jaw = 0.5; g.hud.hint('It is down. Strike the skull!'); g.level.dropHealth(at, 'bossStagger'); yield 6.5;
@@ -170,12 +203,12 @@ export class Ferryman extends Looming {
     this.lamps.forEach((l, i) => { const a = t * 0.5 + i * 2.094; l.mesh.position.set(b.head.x + Math.sin(a) * S * 0.36, b.head.y + S * 0.10 + Math.sin(t * 1.3 + i) * 0.8, b.head.z + Math.cos(a) * S * 0.22 + 2); l.mesh.visible = l.lit; l.pos.set(l.mesh.position.x, l.mesh.position.y - 1.2, l.mesh.position.z); if (l.lit && Math.random() < 0.5) this.game.particles.burst('soul', l.mesh.position, 1, { size: 0.9, spread: 0.6 }); });
   }
   pose() { if (!this.body.obj.visible) { for (const l of this.links) l.m.visible = false; return; } for (const l of this.links) { const r = this.body.arms[l.s]; r[l.a].getWorldPosition(tmp); r[l.b].getWorldPosition(tmp2); const d = tmp.distanceTo(tmp2); tmp.x += l.o * 0.8; tmp2.x += l.o; l.m.visible = true; l.m.position.copy(tmp); l.m.lookAt(tmp2); l.m.scale.set(l.r, l.r, d); } }
-  hitLimb(l, h) { const r = super.hitLimb(l, h); if (this.lamps.includes(l) && l.lit) { l.lit = false; l.open(false); const n = this.lamps.filter((x) => x.lit).length; this.game.audio.play('pot', { vol: 1 }); this.game.particles.burst('soul', l.mesh.position, 50, { speed: 8, size: 0.6 }); this.game.hud.toast(n ? `${n} lantern${n > 1 ? 's' : ''} left` : 'The lights are out!', 'laurel'); } return r; }
+  hitLimb(l, h) { const r = super.hitLimb(l, h); if (this.lamps.includes(l) && l.lit) { l.lit = false; l.open(false); this.hurt(50); const n = this.lamps.filter((x) => x.lit).length; this.game.audio.play('pot', { vol: 1 }); this.game.particles.burst('soul', l.mesh.position, 50, { speed: 8, size: 0.6 }); this.game.hud.toast(n ? `${n} lantern${n > 1 ? 's' : ''} left` : 'The lights are out!', 'laurel'); } return r; }
   get dark() { return this.lamps.every((l) => !l.lit); }
   /** the great oar comes round at knee height: jump it */
   *row() {
     const g = this.game, A = this.A, p = this.player, d = coin() ? 1 : -1; this.rowing = true; this.hand.R.ready = false; this.to(this.hand.R, V(this.root.x - d * 9, 4, this.root.z + 8), 1); g.hud.telegraph?.(this, 'heavy'); const L = 40, piv = V(0, 0, A.z0 - 2), a0 = d * 1.15; for (let i = 0; i < 5; i++) this.warn(V(clamp(Math.sin(a0) * (8 + i * 6), A.x0, A.x1), 0, piv.z + Math.cos(a0) * (8 + i * 6)), 2.2, 1.2); yield 1.2; g.audio.play('whoosh', { pitch: 0.3, vol: 1.8 }); let hit = false, done = false;
-    this.tween(1.9 - this.round * 0.25, (u) => { const a = a0 * (1 - 2 * u), s = Math.sin(a), c = Math.cos(a); this.oar.position.set(piv.x + s * 16, 0.75, piv.z + c * 16); this.oar.rotation.set(Math.PI / 2, 0, -a, 'YXZ'); this.oar.quaternion.setFromUnitVectors(V(0, -1, 0), V(s, 0, c)); this.hand.R.set(piv.x, 3, piv.z + 2); if (Math.random() < 0.7) g.particles.burst('soul', { x: piv.x + s * (10 + Math.random() * 28), y: 0.3, z: piv.z + c * (10 + Math.random() * 28) }, 2, { size: 0.4 });
+    this.tween(2.4 - this.round * 0.2, (u) => { const a = a0 * (1 - 2 * u), s = Math.sin(a), c = Math.cos(a); this.oar.position.set(piv.x + s * 16, 0.75, piv.z + c * 16); this.oar.rotation.set(Math.PI / 2, 0, -a, 'YXZ'); this.oar.quaternion.setFromUnitVectors(V(0, -1, 0), V(s, 0, c)); this.hand.R.set(piv.x, 3, piv.z + 2); if (Math.random() < 0.7) g.particles.burst('soul', { x: piv.x + s * (10 + Math.random() * 28), y: 0.3, z: piv.z + c * (10 + Math.random() * 28) }, 2, { size: 0.4 });
       const x = p.pos.x - piv.x, z = p.pos.z - piv.z, along = x * s + z * c, off = x * c - z * s; if (!hit && Math.abs(off) < 1.1 && along > 3 && along < L && p.pos.y < 0.65) { const r = p.receiveHit({ dmg: 20 * (g.level.def.power || 1), dir: V(-d * c, 0, d * s), attacker: null, unblockable: true, knock: 13, heavy: true }); if (r !== 'evaded') hit = true; } if (u >= 1) done = true; }, (u) => u);
     yield () => done; this.rowing = false; this.relax('R'); yield 0.6;
   }
@@ -187,7 +220,7 @@ export class Ferryman extends Looming {
     yield 0.5; this.game.hud.hint('His sight is in the three lanterns. Put them out with javelins.'); let n = 0;
     while (this.alive) {
       const k = n++ % 5; if (!this.dark) { if (k === 0 || k === 3) yield* this.row(); else if (k === 1) yield* this.slam('L', { hold: 2.4 }); else if (k === 2) yield* this.grasp(4 + this.round * 2); else yield* this.breathe(); }
-      if (this.dark) { this.rowing = false; yield* this.collapse(7); this.adds(this.round === 1 ? [['bone', 0.2, 0.7], ['bone', 0.8, 0.7], ['bone', 0.5, 0.9]] : [['bone', 0.1, 0.5], ['bone', 0.9, 0.5], ['bone', 0.3, 0.9], ['bone', 0.7, 0.9]]); for (const l of this.lamps) { l.lit = true; l.open(); } }
+      if (this.dark) { this.rowing = false; yield* this.collapse(9); this.adds(this.round === 1 ? [['bone', 0.2, 0.7], ['bone', 0.8, 0.7], ['bone', 0.5, 0.9]] : [['bone', 0.1, 0.5], ['bone', 0.9, 0.5], ['bone', 0.3, 0.9], ['bone', 0.7, 0.9]]); for (const l of this.lamps) { l.lit = true; l.open(); } }
     }
   }
 }
@@ -214,7 +247,7 @@ export class BullKing extends Titan {
     for (let i = 1; i < 6; i++) this.warn(this.inArena(V(this.loc.x + Math.sin(this.yaw) * i * 6, 0, this.loc.z + Math.cos(this.yaw) * i * 6)), 3, 0.7); yield 0.65; this.walking = true; this.hoof.open(false); let hit = false, stop = null; t = 0; const A = this.A, sx = () => Math.sin(this.yaw), cz = () => Math.cos(this.yaw);
     while (!stop && t < 3) { const dt = g.dt || 0.016; t += dt; this.sp = Math.min(24, this.sp + 55 * dt); if (!hit && this.dist() < 4.2) { const r = this.player.receiveHit({ dmg: 30 * (g.level.def.power || 1), dir: V(this.player.pos.x - this.loc.x, 0, this.player.pos.z - this.loc.z).normalize(), attacker: null, unblockable: true, knock: 18, heavy: true }); if (r !== 'evaded') hit = true; }
       const nx = this.loc.x + sx() * 3.5, nz = this.loc.z + cz() * 3.5; stop = this.pillars.find((q) => !q.down && Math.hypot(q.x - nx, q.z - nz) < 3.6) || (nx < A.x0 + 1 || nx > A.x1 - 1 || nz < A.z0 + 1 || nz > A.z1 - 1 ? 'wall' : null); yield 0; }
-    this.walking = false; this.sp = 0; this.quake(this.loc, 5, 8, { shake: 1.2, dust: 80 }); if (stop && stop !== 'wall') { this.topple(stop); yield* this.stun(7); } else if (stop === 'wall') { this.act('dazed', 0.8); this.num(b, 'pitch', 0, 0.8); if (!this.pillars.some((q) => !q.down)) yield* this.stun(5.5); else { this.hoof.open(); yield 1.6; } } else this.num(b, 'pitch', 0, 0.6);
+    this.walking = false; this.sp = 0; this.quake(this.loc, 5, 8, { shake: 1.2, dust: 80 }); if (stop && stop !== 'wall') { this.topple(stop); yield* this.stun(9); } else if (stop === 'wall') { this.act('dazed', 0.8); this.num(b, 'pitch', 0, 0.8); if (!this.pillars.some((q) => !q.down)) yield* this.stun(7.5); else { this.hoof.open(); yield 1.6; } } else this.num(b, 'pitch', 0, 0.6);
   }
   topple(q) { const g = this.game; q.down = true; q.col.active = false; if (q.mesh) { q.mesh.visible = false; q.rubble.visible = true; } g.particles.burst('dust', { x: q.x, y: 3, z: q.z }, 60, { speed: 8, size: 2 }); g.particles.burst('clay', { x: q.x, y: 4, z: q.z }, 50, { speed: 9, color: [0.7, 0.66, 0.6] }); g.audio.play('impact', { at: q, vol: 1.6, pitch: 0.5 }); this.run(this.rain(6, { r: 1.5, gap: 0.12, spread: 8 })); }
   *stun(sec) { const b = this.body, S = b.scale, g = this.game; this.setState('stagger'); this.hoof.open(false); this.act('kneel', 1); b.headGoal.copy(b.head); const at = this.inArena(V(this.loc.x + Math.sin(this.yaw) * S * 0.75, 0, this.loc.z + Math.cos(this.yaw) * S * 0.75)); at.y = S * 0.16; this.num(b, 'headW', 1, 0.9); this.num(b, 'lookW', 0, 0.3); this.num(b, 'pitch', 0.75, 0.9); this.to(b.headGoal, at, 0.9); yield 0.9; this.quake(at, 3.5, 5, { shake: 0.8 }); this.brow.open(); g.hud.hint('He is stunned. Go for the head!'); g.level.dropHealth(at, 'bossStagger'); yield sec; this.brow.open(false); this.round++; this.num(b, 'headW', 0, 1); this.num(b, 'pitch', 0, 1); this.num(b, 'lookW', 1, 1); this.act('roar', 0.8); this.setState('engage'); yield 1.2; }
@@ -238,7 +271,7 @@ export class Herald extends Titan {
     const g = this.game, p = this.player, b = this.body, r = b.arms.R, S = b.scale; r.wGoal = 1; r.flatGoal = 0; const hand = () => tmp2.set(this.at.x, this.at.y + S * 1.85, this.at.z).addScaledVector(tmp.set(Math.sin(b.obj.rotation.y - 1.2), 0, Math.cos(b.obj.rotation.y - 1.2)), S * 0.5); g.audio.play('parry', { vol: 0.6, pitch: 0.7 }); let t = 0; this.spear.visible = true;
     while (t < 1.15) { t += g.dt || 0.016; r.goal.copy(hand()); this.spear.position.copy(r.goal); this.spear.lookAt(p.pos.x, 1, p.pos.z); this.spear.scale.setScalar(Math.min(1, t) * (1 + Math.sin(g.time * 60) * 0.12)); g.particles.burst('azure', this.spear.position, 2, { size: 0.5, spread: 1 }); yield 0; }
     const f = this.spear.position.clone(), to = V(p.pos.x, 1.1, p.pos.z); g.audio.play('thunder', { vol: 0.8 }); r.goal.set(to.x, 8, to.z); let done = false; this.tween(0.42, (u) => { if (u < 0.75) to.lerp(tmp.set(p.pos.x, 1.1, p.pos.z), 0.08); this.spear.position.lerpVectors(f, to, u); this.spear.lookAt(to); if (u >= 1) done = true; }, (u) => u); yield () => done; const near = Math.hypot(p.pos.x - to.x, p.pos.z - to.z) < 1.9 && p.pos.y < 2.2; let res = 'miss'; if (near) res = p.receiveHit({ dmg: 24 * (g.level.def.power || 1), dir: V(to.x - f.x, 0, to.z - f.z).normalize(), attacker: null, unblockable: false, knock: 7, heavy: false });
-    if (res === 'blocked' || res === 'parried') { g.audio.play('parry', { vol: 1.2 }); g.hud.floatText(p.pos, 'Returned!', 'parry', 2); g.camera.shake(0.5); const back = this.spear.position.clone(); done = false; this.tween(0.38, (u) => { this.spear.position.lerpVectors(back, b.chest, u); this.spear.lookAt(b.chest); if (u >= 1) done = true; }, (u) => u); yield () => done; this.hits++; this.hurt(40); g.particles.burst('azure', b.chest, 60, { speed: 12, size: 0.9 }); g.audio.play('thunder', { vol: 1.2 }); g.camera.shake(0.7); g.hud.toast(this.hits < 3 ? `${this.hits} of 3 bolts returned` : 'She falls!', 'laurel'); } else if (near || true) { g.fx.shockwave({ x: to.x, y: 0, z: to.z }, 3.5, 0.4, 0x9cc8ff); g.particles.burst('azure', to, 20, { speed: 7 }); }
+    if (res === 'blocked' || res === 'parried') { g.audio.play('parry', { vol: 1.2 }); g.hud.floatText(p.pos, 'Returned!', 'parry', 2); g.camera.shake(0.5); const back = this.spear.position.clone(); done = false; this.tween(0.38, (u) => { this.spear.position.lerpVectors(back, b.chest, u); this.spear.lookAt(b.chest); if (u >= 1) done = true; }, (u) => u); yield () => done; this.hits++; this.hurt(100); g.particles.burst('azure', b.chest, 60, { speed: 12, size: 0.9 }); g.audio.play('thunder', { vol: 1.2 }); g.camera.shake(0.7); g.hud.toast(this.hits < 3 ? `${this.hits} of 3 bolts returned` : 'She falls!', 'laurel'); } else if (near || true) { g.fx.shockwave({ x: to.x, y: 0, z: to.z }, 3.5, 0.4, 0x9cc8ff); g.particles.burst('azure', to, 20, { speed: 7 }); }
     this.spear.visible = false; r.wGoal = 0; yield 0.45;
   }
   /** her wings drive a wall of air across the stone */
