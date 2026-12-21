@@ -121,7 +121,7 @@ export const ENEMIES = {
     windup: 0.7, strike: 0.55, recover: 1.3, poise: 10, mass: 0.6, reward: 8, flying: true, height: 1.5,
   },
   cyclops: {
-    name: 'Argeon, the Stone-Eyed', hp: 1500, dmg: 26, speed: 3.0, detect: 40, range: 5.4, arc: 160,
+    name: 'Argeon, the Stone-Eyed', hp: 950, dmg: 20, speed: 3.0, detect: 40, range: 5.4, arc: 160,
     cooldown: [0.8, 1.6], windup: 0.9, strike: 0.4, recover: 1.0, poise: 260, mass: 12, reward: 220, boss: true, height: 5,
   },
 };
@@ -129,20 +129,28 @@ export const ENEMIES = {
 // Health each enemy leaves behind: [how many, how much each]. A finisher adds one more.
 export const HEALTH_DROPS = { raider: [1, 12], bone: [1, 8], harpy: [1, 10], sentinel: [2, 15], bossPhase: [3, 15], bossStagger: [1, 15], bossFall: [4, 25] };
 
+// Boss fights are won by reading and using the fight, not by trading blows.
+//  pace: giants act this much slower than real time (longer telegraphs, longer openings)
+//  dmgMul: damage the hero takes from a boss fight
+//  armor: share of damage a giant takes outside its openings ("glances")
+//  exposed: damage multiplier while a giant is staggered or opened up by a perfect evade
+//  openT: seconds an opening lasts after a perfect evade; evadeCd: minimum time between openings
+export const BOSS_TUNING = { pace: 0.85, dmgMul: 0.65, armor: 0.45, exposed: 1.8, openT: 3.5, evadeCd: 4 };
+
 // Chapter guardians. All fight with the Boss controller; body, weapon, pace and favourite moves differ.
 export const BOSSES = {
   cyclops: { name: 'Argeon, the Stone-Eyed', short: 'Argeon', title: 'Guardian of the Temple Court', body: 'cyclops', p2: 'Argeon grows furious', p3: 'Argeon calls the dead!' },
   // the giants. body: how the model is finished; stand: how deep it stands below the court; lean: how far it bends over it
-  oreios: { giant: true, name: 'Oreios, the Mountain', short: 'Oreios', title: 'Who Was Asleep', hp: 1250, glow: 0xff8a30, voice: 0.45, stand: -30.5, sunk: -66, lean: 0.34, hand: 'Stone fist', core: 'Brow', handHp: 130, riseT: 4.2, bleed: 'clay', hint: 'His head is down. Strike the brow!', p2: 'Fire wakes inside the mountain', p3: 'The mountain is coming apart!',
+  oreios: { giant: true, name: 'Oreios, the Mountain', short: 'Oreios', title: 'Who Was Asleep', hp: 880, glow: 0xff8a30, voice: 0.45, stand: -30.5, sunk: -66, lean: 0.34, hand: 'Stone fist', core: 'Brow', handHp: 110, riseT: 4.2, bleed: 'clay', hint: 'His head is down. Strike the brow!', p2: 'Fire wakes inside the mountain', p3: 'The mountain is coming apart!',
     body: { scale: 30, tile: 'cliff', freq: 1.5, mix: 0.75, bump: 0.05, hot: 0xff5a18, moss: 0.7, crack: 5, animSpeed: 0.3 } },
-  goddess: { giant: true, name: 'Sige, the Silent Goddess', short: 'Sige', title: 'Who Listened Too Long', hp: 760, glow: 0x9cc8ff, voice: 0.95, stand: -23.5, sunk: -23.5, lean: 0.26, hand: 'Marble hand', core: 'Veil', handHp: 150, bleed: 'dust', hint: 'She is blind. Strike while she is down!', p2: 'The marble cracks', p3: 'She opens her mouth!',
+  goddess: { giant: true, name: 'Sige, the Silent Goddess', short: 'Sige', title: 'Who Listened Too Long', hp: 530, glow: 0x9cc8ff, voice: 0.95, stand: -23.5, sunk: -23.5, lean: 0.26, hand: 'Marble hand', core: 'Veil', handHp: 150, bleed: 'dust', hint: 'She is blind. Strike while she is down!', p2: 'The marble cracks', p3: 'She opens her mouth!',
     body: { scale: 24, tile: 'marble', freq: 1.2, mix: 0.45, bump: 0.012, hot: 0x2c5cb0, crack: 5, animSpeed: 0.3 } },
-  wyrm: { giant: true, name: 'Drakaina of the Red Sand', short: 'Drakaina', title: 'Mother Under the Road', hp: 1000, glow: 0xffa030, voice: 0.75, size: 3.3, bleed: 'ichor', p2: 'She coils beneath you', p3: 'She will not leave the nest!' },
-  ferryman: { giant: true, name: 'Nekros, the Ferryman', short: 'Nekros', title: 'Who Was Never Paid', hp: 1300, glow: 0x2cff9c, voice: 0.6, stand: -25, sunk: -56, lean: 0.3, hand: 'Bone hand', core: 'Skull', handHp: 150, riseT: 3.6, bleed: 'bone', hint: 'He cannot see you. Break the skull!', p2: 'Nekros takes his due', p3: 'The unburied rise!',
+  wyrm: { giant: true, name: 'Drakaina of the Red Sand', short: 'Drakaina', title: 'Mother Under the Road', hp: 700, glow: 0xffa030, voice: 0.75, size: 3.3, bleed: 'ichor', p2: 'She coils beneath you', p3: 'She will not leave the nest!' },
+  ferryman: { giant: true, name: 'Nekros, the Ferryman', short: 'Nekros', title: 'Who Was Never Paid', hp: 910, glow: 0x2cff9c, voice: 0.6, stand: -25, sunk: -56, lean: 0.3, hand: 'Bone hand', core: 'Skull', handHp: 150, riseT: 3.6, bleed: 'bone', hint: 'He cannot see you. Break the skull!', p2: 'Nekros takes his due', p3: 'The unburied rise!',
     body: { scale: 25, gain: 2, tile: 'cliff', freq: 1.6, mix: 0.35, bump: 0.02, hot: 0x148a50, crack: 5, animSpeed: 0.35 } },
-  bull: { giant: true, name: 'Asterion, the Bull-King', short: 'Asterion', title: 'Who Never Saw the Sea', hp: 1250, glow: 0xff5020, voice: 0.7, bleed: 'ichor', p2: 'Asterion paws the stone', p3: 'Asterion sees red!',
+  bull: { giant: true, name: 'Asterion, the Bull-King', short: 'Asterion', title: 'Who Never Saw the Sea', hp: 880, glow: 0xff5020, voice: 0.7, bleed: 'ichor', p2: 'Asterion paws the stone', p3: 'Asterion sees red!',
     body: { scale: 5.6, tile: 'cloth', freq: 5, mix: 0.35, bump: 0.004, hot: 0xff4a18, crack: 6 } },
-  herald: { giant: true, name: 'Astrape, Herald of the Sky', short: 'Astrape', title: 'Who Was Only Told', hp: 1350, glow: 0x9cc8ff, voice: 1.1, hover: -3, bleed: 'azure', p2: 'The air begins to hum', p3: 'Astrape calls the whole storm!',
+  herald: { giant: true, name: 'Astrape, Herald of the Sky', short: 'Astrape', title: 'Who Was Only Told', hp: 940, glow: 0x9cc8ff, voice: 1.1, hover: -3, bleed: 'azure', p2: 'The air begins to hum', p3: 'Astrape calls the whole storm!',
     body: { scale: 9, tile: 'basalt', freq: 3, mix: 0.25, bump: 0.004, hot: 0x3c70b8, crack: 6, wings: true, animSpeed: 0.5 } },
 };
 
