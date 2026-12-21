@@ -1,7 +1,7 @@
 import { LEVELS, ACTION_LABELS, DEFAULT_BINDINGS } from '../config/gameConfig.js';
 import { PRESETS } from '../config/graphicsConfig.js';
 import { WeaponManager } from '../weapons/WeaponManager.js';
-import { goLandscape } from '../core/Screen.js';
+import { goLandscape, ios, standalone } from '../core/Screen.js';
 import { SaveManager } from '../core/SaveManager.js';
 
 // All menu screens: title, level select, armory, settings, credits, pause, death,
@@ -163,6 +163,7 @@ export class UI {
           ${installable ? '<button class="btn ghost small" data-act="install">Install game</button>' : ''}
         </nav>
       </div>
+      ${ios && !standalone() ? '<p class="ios-tip">For true full screen on iPhone and iPad: tap Share, then <b>Add to Home Screen</b>, and play from the icon.</p>' : ''}
       <div class="title-foot"><span>${save.coins} drachmae · ${save.laurels.length} laurels</span><span>v${__VERSION__} · offline ready</span></div>`, { cls: 'title-screen' });
   }
 
