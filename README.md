@@ -121,7 +121,7 @@ You can remap every keyboard action in **Settings → Controls**, and swap Space
 
 | | Puzzle | Traps | Giant, and how to bring it down |
 |---|---|---|---|
-| I Shores | Push two statues onto bronze plates | Lava vents | Oreios, a mountain. Break both fists after they land, then strike the brow |
+| I Shores | Push two statues onto bronze plates | Lava vents | Oreios, a mountain. Lure his fists onto the steam vents (or break them after they land), then strike the brow |
 | II Temple | Pass moonlight along five mirrors | Swinging blades | Sige, the goddess. Hide from her gaze behind columns and turn three mirrors on her |
 | III Valley | Ring three war gongs with javelins | Rolling boulders | Drakaina, a wyrm. Fire a harpoon when she rears up |
 | IV Underworld | Light bowls in the order a lost soul walks | Crumbling floor, grasping hands | Nekros, the ferryman. Jump the oar, put out his three lanterns with javelins |
@@ -197,6 +197,29 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - Music is written in `tools/music/score.js` and rendered by `tools/music/render.py` to `public/music` (needs Chrome and ffmpeg). Calm and battle loops share bars and harmony, so they crossfade in step.
 - Touch buttons: positions in `PLACE` in `src/ui/TouchControls.js`; players can move, resize, fade or mirror them in Settings, Controls.
 - `dev/play_chapters.py shores,temple` plays chapters start to finish with a bot, puzzles and giants included (needs `vite preview` on port 4173). `dev/test_giants.py` checks dying, returning, winning and changing chapter.
+
+## Boss fights: mechanics over trading blows (2.1.0)
+
+Every boss is now beaten by reading and using the fight, and every boss is gentler:
+
+- **Armour and openings.** Hitting a giant normally only *glances* (45% damage). It takes full damage, ×1.8, while it is staggered by its own mechanic, and during a short **opening**.
+- **Perfect evade.** Roll through a boss attack at the last moment to get *Perfect evade!*, a moment of slow motion, wrath, and a 3.5-second opening. There is a 4-second cooldown. This works on every giant and on Argeon.
+- **Oreios' steam vents.** Three glowing vents sit in his court. If you stand on one while a fist rises and roll clear, the fist lands in the steam, cracks and breaks at once. The vent then cools for 16 s.
+- **Argeon returns his boulders.** Raise your shield toward a boulder as it lands and it flies back, dealing 70 damage and dropping him for 4 s. Baiting his charge into a column now stuns him for 4 s instead of 2.6.
+- **Every mechanic pays more:**
+  - a harpoon on Drakaina deals 100 (was 45) and reloads in 14 s (was 22);
+  - each returned thunderbolt on Astrape deals 100 (was 40);
+  - each lantern on Nekros deals an extra 50;
+  - Sige's mirrors stay lit 40 s (was 30), and her gaze is slower;
+  - Asterion stays stunned 9 / 7.5 s (was 7 / 5.5);
+  - the head-down windows of the looming giants are 2 s longer.
+- **Easier numbers:**
+  - giants have 30% less health and Argeon has 950 (was 1500);
+  - the hero takes 35% less damage in boss fights;
+  - giants act 15% slower, which lengthens every warning and opening;
+  - Oreios' fists have 110 health (was 130) and Nekros' oar sweeps more slowly.
+
+All of these numbers are in `BOSS_TUNING` and `BOSSES` in `src/config/gameConfig.js`. `dev/test_boss_mechanics.py` checks the opening, the armour, the returned boulder and the vents.
 
 ## Automatic updates
 
