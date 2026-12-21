@@ -82,6 +82,10 @@ export class Game {
     progress(1, 'Ready');
     window.addEventListener('resize', () => this.onResize());
     window.visualViewport?.addEventListener('resize', () => this.onResize());
+    // iOS settles its new size a moment after turning: measure again once it has
+    const settle = () => { for (const t of [120, 400, 900]) setTimeout(() => this.onResize(), t); };
+    window.addEventListener('orientationchange', settle); screen.orientation?.addEventListener?.('change', settle);
+    document.addEventListener('fullscreenchange', settle);
     // phones report the new size late after a turn
     const turn = () => { this.onResize(); setTimeout(() => this.onResize(), 250); setTimeout(() => this.onResize(), 700); };
     window.addEventListener('orientationchange', turn); document.addEventListener('fullscreenchange', turn);

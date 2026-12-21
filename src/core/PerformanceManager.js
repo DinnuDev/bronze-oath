@@ -18,7 +18,9 @@ export class PerformanceManager {
     const avg = this.samples.reduce((a, b) => a + b, 0) / this.samples.length;
     this.fps = 1 / Math.max(avg, 1e-4);
     if ((this.cool -= 0.5) > 0) return;
-    const target = matchMedia('(pointer: coarse)').matches ? 45 : 55;
+    // a display or battery saver that caps at 30 Hz is not lag: aim just under the best rate this device has shown
+    this.peak = Math.max((this.peak || 0) * 0.995, this.fps);
+    const target = Math.min(matchMedia('(pointer: coarse)').matches ? 45 : 55, this.peak * 0.82);
     // already at the lowest resolution and still well under 24 fps for ~8 s: ask the game to lighten the preset
     if (this.fps < 24 && this.r.scale <= this.r.preset.minScale + 0.01) {
       this.slowFor = (this.slowFor || 0) + 0.5;

@@ -198,6 +198,16 @@ Verified with automated Playwright runs in headless Chrome (software WebGL) at 1
 - Touch buttons: positions in `PLACE` in `src/ui/TouchControls.js`; players can move, resize, fade or mirror them in Settings, Controls.
 - `dev/play_chapters.py shores,temple` plays chapters start to finish with a bot, puzzles and giants included (needs `vite preview` on port 4173). `dev/test_giants.py` checks dying, returning, winning and changing chapter.
 
+## iPhone and full-screen fixes (2.2.1)
+
+- **No more missing textures on iPhone.** Every texture is now built at three sizes (full, 1024, 512) during `npm run build`, using `sharp`. Phones download the size they need. Before, the phone shrank textures itself on canvases, and Safari ran out of canvas memory, so textures vanished.
+- **Full screen with no gaps or bars.** The game always sizes itself to the whole screen. In the iOS home-screen app it uses the full screen even when iOS reports a viewport a status bar or home indicator short. It also measures again after every rotation and fullscreen change, and the page behind it is pinned.
+- **Full screen in Safari on iPhone.** Safari on iPhone has no full-screen mode for web pages, so the title screen there explains how to get it: Share → Add to Home Screen.
+- **Sharper on every device.** The resolution limits went up (Lite 1.35×, Low 1.6×, Medium 2×, High 2.5× of CSS pixels), and iPhones and iPads now start on Medium.
+- **No more resolution loss at 30 fps.** Devices limited to 30 fps (Low Power Mode, battery savers) no longer lose resolution. The automatic quality aims just below the best frame rate the device has shown.
+
+Checked with an iPhone Air home-screen app in landscape and portrait, iPhone Safari, a 4 GB Android phone, an iPad and an ultrawide desktop: the game filled the screen exactly every time, and no textures were missing.
+
 ## Runs on 3–4 GB phones, smoother play, menus that fit (2.2.0)
 
 - **New Lite preset**, chosen automatically on Android phones with 4 GB of memory or less, or 4 CPU cores or fewer:
