@@ -183,3 +183,52 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 body.updating #app::after { content: 'Updating Bronze Oath…'; position: absolute; inset: 0; z-index: 99; display: grid; place-content: center; font: 600 24px var(--display); color: var(--gold); background: rgba(12,5,2,.94); }
 .updated-note { position: absolute; left: 50%; top: calc(14px + var(--sat)); transform: translateX(-50%); z-index: 60; padding: 8px 20px; background: rgba(12,5,2,.88); border: 1px solid var(--gold); color: var(--gold); font: 600 14px var(--display); }
 .fade-in { position: absolute; inset: 0; z-index: 25; background: #060302; pointer-events: none; }
+
+/* shown when a phone runs out of graphics memory, just before the game restarts lighter */
+.lost-ctx { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; gap: 4px; text-align: center; padding: 24px;
+  background: rgba(12,5,2,.94); color: var(--ink); font: 18px/1.4 var(--serif); }
+.lost-ctx p:first-child { font: 600 clamp(18px, 4vw, 24px) var(--display); color: var(--gold); margin: 0; }
+
+/* ---------- compact menus: every screen fits short and narrow devices (phones held sideways, split screens) ---------- */
+.panel header { flex-wrap: wrap; row-gap: 6px; }
+.screen { overscroll-behavior: contain; }
+@container (max-height: 460px) {
+  .screen { padding: max(8px, var(--sat)) max(10px, var(--sar)) max(8px, var(--sab)) max(10px, var(--sal)); }
+  .panel { padding: 12px 14px 14px; max-height: calc(100cqh - 16px); }
+  .panel::before { height: 8px; }
+  .panel header { margin: 2px 0 8px; gap: 10px; }
+  h2 { font-size: clamp(18px, 5cqh, 24px); }
+  .tabs { margin-bottom: 6px; } .tab { padding: 6px 12px; min-height: 36px; font-size: 13px; }
+  .set { min-height: 40px; } .set label { font-size: 15px; }
+  .item, .level-card { padding: 8px 10px; gap: 10px; } .item-ico { width: 40px; height: 40px; }
+  .item-info h4, .linfo h3 { font-size: 15px; } .item-info p, .linfo p { font-size: 14px; margin: 1px 0 3px; }
+  .lnum { font-size: 24px; width: 40px; }
+  .complete-panel { padding-top: 14px; } .rank { width: 58px; height: 58px; font-size: 34px; margin-bottom: 4px; }
+  .stats { margin: 8px 0 4px; gap: 2px; } .stats div { padding: 2px 0; }
+  .lead, .lore p, .story p { font-size: 16px; } .lore h3 { font-size: 18px; margin-bottom: 6px; }
+  .fallen { font-size: clamp(30px, 11cqh, 56px); }
+  .panel.narrow .menu, .menu.row { margin-top: 10px; }
+  .panel.narrow .menu { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  /* title: logo and menu side by side in the space there is, menu in two columns */
+  .title-screen { overflow-y: auto; }
+  .title-wrap { max-height: 100cqh; }
+  .title-wrap .menu { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(480px, 56cqw); gap: 6px; }
+  .logo .l1 { font-size: clamp(26px, 10cqh, 56px); } .logo .l2 { font-size: clamp(32px, 13cqh, 72px); }
+  .tag { font-size: 14px; margin: 4px 0 8px; }
+  .btn { min-height: 38px; padding: 7px 14px; font-size: 13px; }
+}
+@container (max-height: 340px) {
+  .tag { display: none; }
+  .logo .l1 { font-size: 26px; } .logo .l2 { font-size: 32px; }
+  .btn { min-height: 34px; padding: 6px 12px; font-size: 12px; letter-spacing: .06em; }
+  .item-info p, .linfo p { display: none; }
+}
+@container (max-width: 680px) {
+  .item, .level-card { grid-template-columns: auto minmax(0, 1fr); }
+  .item-act, .level-card > .btn, .level-card > .lock { grid-column: 1 / -1; justify-content: flex-start; justify-self: start; }
+  .set { grid-template-columns: minmax(0, 1fr) auto; }
+  .set output { display: none; }
+  input[type=range] { width: min(160px, 38cqw); }
+  .statline { gap: 8px; font-size: 12px; }
+  .purse { order: 3; }
+}
