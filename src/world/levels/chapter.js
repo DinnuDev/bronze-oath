@@ -81,6 +81,7 @@ export function makeChapter(C) {
       const sky = makeSky({ ...C.sky, sunDir: SUN, sun: C.sun.disc }); group.add(sky);
       updaters.push((dt, t) => { WIND.value = t; sky.material.uniforms.uT.value = t; sky.position.copy(game.camera.cam.position); });
       game.scene.fog = new THREE.FogExp2(C.zones[0].fogColor, C.zones[0].fog);
+      game.scene.environment?.dispose(); // the last chapter's lighting map
       game.scene.environment = game.renderer.makeEnvironment(...C.env, SUN, C.sun.color);
       game.scene.environmentIntensity = C.envI ?? 0.75;
       const hemi = new THREE.HemisphereLight(C.hemi[0], C.hemi[1], C.hemi[2]), sun = new THREE.DirectionalLight(C.sun.color, C.sun.i);

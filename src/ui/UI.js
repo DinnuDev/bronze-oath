@@ -218,7 +218,7 @@ export class UI {
     const check = (key) => `<label class="switch"><input type="checkbox" data-set="${key}" ${s[key] ? 'checked' : ''}><i></i></label>`;
     if (tab === 'graphics') {
       body = `
-        <div class="set"><label>Quality preset</label>${sel('preset', [['auto', 'Auto (' + PRESETS[SaveManager.resolvePreset({ preset: 'auto' })].label + ')'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
+        <div class="set"><label>Quality preset</label>${sel('preset', [['auto', 'Auto (' + PRESETS[SaveManager.resolvePreset({ preset: 'auto' })].label + ')'], ['lite', 'Lite (3–4 GB phones)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
         <div class="set"><label>Camera shake</label>${range('shake', 0, 1.5, 0.1)}</div>
         <div class="set"><label>Show frame rate</label>${check('showFps')}</div>
         <div class="set"><label>Fullscreen</label><button class="btn small ghost" data-act="fullscreen">Toggle</button></div>

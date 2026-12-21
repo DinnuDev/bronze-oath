@@ -65,7 +65,12 @@ export class LevelManager {
       for (const c of [...Object.values(g.assets.chars), ...Object.values(g.assets.gear)]) shared.add(c.geometry);
       this.group.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
-        if (o.material?.map?.isCanvasTexture && !own.has(o.material.map)) gone.add(o.material.map);
+        // every texture a chapter made or cloned for itself (maps, normals, shader uniforms); the library's own stay.
+        // dispose() only frees GPU memory, so a cached texture used again later simply uploads again.
+        for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+          for (const k in m) { const v = m[k]; if (v?.isTexture && !own.has(v)) gone.add(v); }
+          if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k]?.value; if (v?.isTexture && !own.has(v) && !v.isRenderTargetTexture) gone.add(v); }
+        }
         if (o.isSkinnedMesh) o.skeleton.dispose(); // statues: one bone texture each
         if (o.isMesh && !o.geometry.userData.shared && !shared.has(o.geometry) && o.geometry !== g.fx.pillarGeo) gone.add(o.geometry);
       });

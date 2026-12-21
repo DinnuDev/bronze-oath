@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Renderer } from './Renderer.js';
+import { PRESETS, PRESET_ORDER } from '../config/graphicsConfig.js';
 import { AssetManager } from './AssetManager.js';
 import { InputManager } from './InputManager.js';
 import { AudioManager } from './AudioManager.js';
@@ -41,7 +42,9 @@ export class Game {
     await this.save.load();
     progress(0.08, 'Reading the oath…');
     this.renderer = new Renderer(this.canvas, SaveManager.resolvePreset(this.settings));
+    this.renderer.onLost = () => this.onContextLost();
     this.perf = new PerformanceManager(this.renderer);
+    this.perf.onStruggle = () => this.stepDownGraphics();
     this.assets = new AssetManager(this.renderer.r, this.renderer.preset);
     await this.assets.build((f, label) => progress(0.08 + f * 0.6, `Forging ${label}…`));
     initModels(this.assets);
@@ -131,9 +134,36 @@ export class Game {
     this.touch?.layout();
   }
 
+  /** the phone ran out of graphics memory: save, drop to a lighter preset and restart cleanly */
+  onContextLost() {
+    if (this.lostHandled) return; this.lostHandled = true;
+    try { this.save?.save(); } catch { /* keep going */ }
+    const cur = this.renderer.presetName, i = PRESET_ORDER.indexOf(cur);
+    if (this.settings.preset === 'auto' || i <= 1) { try { localStorage.setItem('bronze-oath-lowmem', '1'); } catch { /* blocked */ } this.settings.preset = 'auto'; }
+    else this.settings.preset = PRESET_ORDER[Math.max(0, i - 1)];
+    SaveManager.saveSettings(this.settings);
+    const box = document.createElement('div'); box.className = 'lost-ctx';
+    box.innerHTML = '<p>This device ran out of graphics memory.</p><p>Restarting with lighter graphics…</p>';
+    document.body.appendChild(box);
+    setTimeout(() => location.reload(), 1800);
+  }
+
+  /** frames stay slow even at the lowest resolution: step the preset down one notch while playing */
+  stepDownGraphics() {
+    if (this.settings.preset !== 'auto') return false;
+    const i = PRESET_ORDER.indexOf(this.renderer.presetName);
+    if (i <= 0) return false;
+    const next = PRESET_ORDER[i - 1];
+    this.renderer.applyPreset(next); this.onResize();
+    if (next === 'lite') { try { localStorage.setItem('bronze-oath-lowmem', '1'); } catch { /* blocked */ } }
+    this.hud?.toast?.(`Switched to ${PRESETS[next].label} graphics for smoother play`);
+    return true;
+  }
+
   applySettings() {
     SaveManager.saveSettings(this.settings);
     this.audio.applyVolumes();
+    if (this.settings.preset !== 'auto') { try { localStorage.removeItem('bronze-oath-lowmem'); } catch { /* blocked */ } }
     const p = SaveManager.resolvePreset(this.settings);
     if (p !== this.renderer.presetName) {
       this.renderer.applyPreset(p);
